@@ -1,0 +1,105 @@
+"""
+Email notification service using Brevo (Sendinblue) SMTP via aiosmtplib
+"""
+import logging
+from email.message import EmailMessage
+from typing import List, Dict, Any
+
+import aiosmtplib
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+async def send_email(to_email: str, subject: str, html_body: str) -> bool:
+    """Send an HTML email via SMTP (Brevo or custom)."""
+    if not settings.BREVO_SMTP_USER or not settings.BREVO_SMTP_PASSWORD:
+        logger.warning("SMTP credentials not configured. Skipping email to %s", to_email)
+        return False
+
+    message = EmailMessage()
+    message["From"] = f"{settings.FROM_NAME} <{settings.FROM_EMAIL}>"
+    message["To"] = to_email
+    message["Subject"] = subject
+    message.set_content(html_body, subtype="html")
+
+    try:
+        await aiosmtplib.send(
+            message,
+            hostname=settings.BREVO_SMTP_HOST,
+            port=settings.BREVO_SMTP_PORT,
+            username=settings.BREVO_SMTP_USER,
+            password=settings.BREVO_SMTP_PASSWORD,
+            start_tls=True,
+            timeout=15,
+        )
+        logger.info("Successfully dispatched email to %s: %s", to_email, subject)
+        return True
+    except Exception as e:
+        logger.error("Failed to send email to %s: %s", to_email, e)
+        return False
+
+
+async def send_allotment_notification(
+    to_email: str,
+    ipo_name: str,
+    results: List[Dict[str, Any]],
+) -> bool:
+    """Format and dispatch IPO allotment check result digest."""
+    rows_html = ""
+    for r in results:
+        status_color = "#16a34a" if r.get("status") == "allotted" else "#dc2626" if r.get("status") == "not_allotted" else "#d97706"
+        badge_text = r.get("status", "pending").replace("_", " ").upper()
+        rows_html += f"""
+        <tr style="border-bottom: 1px solid #e5e7eb;">
+            <td style="padding: 10px 12px; font-weight: 500;">{r.get('member_name')}</td>
+            <td style="padding: 10px 12px; font-family: monospace;">{r.get('pan_masked')}</td>
+            <td style="padding: 10px 12px;">
+                <span style="color: white; background: {status_color}; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">
+                    {badge_text}
+                </span>
+            </td>
+            <td style="padding: 10px 12px;">{r.get('lots_allotted') if r.get('lots_allotted') is not None else '-'}</td>
+        </tr>
+        """
+
+    html = f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f3f4f6; margin: 0; padding: 20px;">
+        <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+            <div style="background: #2563eb; padding: 20px 24px; color: #ffffff;">
+                <h1 style="margin: 0; font-size: 20px;">AutoIPO Allotment Update</h1>
+                <p style="margin: 5px 0 0 0; opacity: 0.9; font-size: 14px;">Results for <strong>{ipo_name}</strong></p>
+            </div>
+            <div style="padding: 24px;">
+                <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
+                    <thead>
+                        <tr style="background: #f9fafb; border-bottom: 2px solid #e5e7eb;">
+                            <th style="padding: 10px 12px;">Member</th>
+                            <th style="padding: 10px 12px;">PAN</th>
+                            <th style="padding: 10px 12px;">Status</th>
+                            <th style="padding: 10px 12px;">Lots</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {rows_html}
+                    </tbody>
+                </table>
+                <div style="margin-top: 24px; text-align: center;">
+                    <a href="{settings.FRONTEND_URL}" style="background: #2563eb; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 500; display: inline-block;">
+                        Open AutoIPO Dashboard
+                    </a>
+                </div>
+            </div>
+            <div style="background: #f9fafb; padding: 16px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
+                Sent automatically by AutoIPO. You can update your email preferences in settings.
+            </div>
+        </div>
+    </body>
+    </html>
+    """
+
+    subject = f"AutoIPO: Allotment Status Ready for {ipo_name}"
+    return await send_email(to_email, subject, html)

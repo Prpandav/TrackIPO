@@ -1,0 +1,141 @@
+"""
+IPO endpoints — list IPOs, link/unlink members
+"""
+from uuid import UUID
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, and_
+
+from app.core.dependencies import get_current_user
+from app.db.session import get_db
+from app.db.models import IPO, PanIpoLink, Member, AllotmentResult, User
+from app.schemas.ipos import IpoResponse, LinkMembersRequest
+
+router = APIRouter()
+
+
+@router.get("", response_model=list[IpoResponse])
+async def list_ipos(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all active IPOs with user's linked member IDs."""
+    result = await db.execute(
+        select(IPO).where(IPO.is_active == True).order_by(IPO.allotment_date.desc())
+    )
+    ipos = result.scalars().all()
+
+    # Get all IPO IDs this user has linked members for
+    links_result = await db.execute(
+        select(PanIpoLink.ipo_id, PanIpoLink.member_id).where(PanIpoLink.user_id == current_user.id)
+    )
+    links = links_result.all()
+    linked_map: dict[str, list[str]] = {}
+    for row in links:
+        key = str(row.ipo_id)
+        linked_map.setdefault(key, []).append(str(row.member_id))
+
+    return [
+        IpoResponse(
+            id=str(ipo.id),
+            name=ipo.name,
+            short_name=ipo.short_name,
+            registrar=ipo.registrar,
+            open_date=ipo.open_date,
+            close_date=ipo.close_date,
+            allotment_date=ipo.allotment_date,
+            listing_date=ipo.listing_date,
+            status=ipo.status,
+            registrar_url=ipo.registrar_url,
+            user_linked_members=linked_map.get(str(ipo.id), []),
+        )
+        for ipo in ipos
+    ]
+
+
+@router.post("/{ipo_id}/link", status_code=200)
+async def link_members(
+    ipo_id: UUID,
+    body: LinkMembersRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Link members (who applied) to an IPO."""
+    # Verify IPO exists
+    ipo = await _get_ipo_or_404(ipo_id, db)
+
+    # Verify all member_ids belong to this user
+    members_result = await db.execute(
+        select(Member).where(
+            Member.id.in_(body.member_ids),
+            Member.user_id == current_user.id,
+            Member.is_active == True,
+        )
+    )
+    valid_members = members_result.scalars().all()
+    valid_ids = {m.id for m in valid_members}
+
+    # Get already linked
+    existing_result = await db.execute(
+        select(PanIpoLink.member_id).where(
+            PanIpoLink.ipo_id == ipo_id,
+            PanIpoLink.user_id == current_user.id,
+        )
+    )
+    existing_ids = {row[0] for row in existing_result.all()}
+
+    linked_count = 0
+    already_count = 0
+
+    for member in valid_members:
+        if member.id in existing_ids:
+            already_count += 1
+            continue
+        # Create link + pending result
+        link = PanIpoLink(member_id=member.id, ipo_id=ipo_id, user_id=current_user.id)
+        db.add(link)
+        await db.flush()  # get link.id
+        result = AllotmentResult(
+            pan_ipo_link_id=link.id,
+            user_id=current_user.id,
+            ipo_id=ipo_id,
+            member_id=member.id,
+            status="pending",
+        )
+        db.add(result)
+        linked_count += 1
+
+    await db.commit()
+    return {"linked": linked_count, "already_linked": already_count}
+
+
+@router.delete("/{ipo_id}/link/{member_id}", status_code=204)
+async def unlink_member(
+    ipo_id: UUID,
+    member_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Unlink a member from an IPO."""
+    result = await db.execute(
+        select(PanIpoLink).where(
+            and_(
+                PanIpoLink.ipo_id == ipo_id,
+                PanIpoLink.member_id == member_id,
+                PanIpoLink.user_id == current_user.id,
+            )
+        )
+    )
+    link = result.scalar_one_or_none()
+    if not link:
+        raise HTTPException(status_code=404, detail="Link not found")
+    await db.delete(link)
+    await db.commit()
+
+
+async def _get_ipo_or_404(ipo_id: UUID, db: AsyncSession) -> IPO:
+    result = await db.execute(select(IPO).where(IPO.id == ipo_id, IPO.is_active == True))
+    ipo = result.scalar_one_or_none()
+    if not ipo:
+        raise HTTPException(status_code=404, detail="IPO not found")
+    return ipo

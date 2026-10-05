@@ -1,0 +1,81 @@
+"""
+Security utilities — JWT tokens, password hashing, PAN encryption
+"""
+import re
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+import bcrypt
+from cryptography.fernet import Fernet
+from jose import JWTError, jwt
+
+from app.core.config import settings
+
+# ─── Fernet cipher for PAN encryption ───────────────────────────────────────
+
+_fernet = Fernet(settings.FERNET_KEY.encode())
+
+
+def encrypt_pan(pan: str) -> str:
+    """Encrypt a PAN string. Returns base64 Fernet token."""
+    return _fernet.encrypt(pan.upper().encode()).decode()
+
+
+def decrypt_pan(encrypted: str) -> str:
+    """Decrypt an encrypted PAN. Returns plain PAN string."""
+    return _fernet.decrypt(encrypted.encode()).decode()
+
+
+def mask_pan(pan: str) -> str:
+    """Mask PAN for UI display. e.g. ABCDE1234F → XXXXX1234F"""
+    pan = pan.upper()
+    return "XXXXX" + pan[5:]
+
+
+def get_pan_last4(pan: str) -> str:
+    """Get last 4 characters of PAN for masked display storage."""
+    return pan.upper()[-4:]
+
+
+# ─── PAN validation ──────────────────────────────────────────────────────────
+
+PAN_REGEX = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$")
+
+
+def validate_pan(pan: str) -> bool:
+    """Validate PAN format: 5 letters, 4 digits, 1 letter."""
+    return bool(PAN_REGEX.match(pan.upper().strip()))
+
+
+# ─── Password hashing ────────────────────────────────────────────────────────
+
+def hash_password(plain: str) -> str:
+    """Hash a plain-text password with bcrypt."""
+    return bcrypt.hashpw(plain.encode(), bcrypt.gensalt(rounds=12)).decode()
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    """Verify a plain password against stored bcrypt hash."""
+    return bcrypt.checkpw(plain.encode(), hashed.encode())
+
+
+# ─── JWT tokens ──────────────────────────────────────────────────────────────
+
+def create_access_token(user_id: str, is_admin: bool = False) -> str:
+    """Create a signed JWT access token."""
+    expire = datetime.now(timezone.utc) + timedelta(hours=settings.JWT_EXPIRE_HOURS)
+    payload = {
+        "sub": str(user_id),
+        "is_admin": is_admin,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def decode_access_token(token: str) -> Optional[dict]:
+    """Decode and validate a JWT token. Returns payload or None."""
+    try:
+        return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    except JWTError:
+        return None
