@@ -1,56 +1,140 @@
 """
 Scheduler service using APScheduler
-Runs periodic background maintenance tasks:
-1. Hourly check to detect IPOs that reached allotment date
-2. Auto-trigger check jobs for users linked to allotting IPOs
+Runs periodic background maintenance tasks on industry release windows:
+1. Every 6 hours: Auto-sync new live IPOs from official registrar portals
+2. Every 6 hours: Auto-archive expired IPOs (1 day after listing or 2 days after allotment)
+3. Every 3 hours: Check and auto-verify allotment status for active allotting IPOs
 """
 import logging
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from sqlalchemy import select, and_
+from sqlalchemy import select, and_, or_
 
 from app.db.session import AsyncSessionLocal
 from app.db.models import IPO, PanIpoLink, CheckJob
 from app.services.checker import run_check_job
+from app.scrapers.linkintime import LinkIntimeScraper
 
 logger = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
 
 
+async def sync_registrar_ipos_job():
+    """
+    Auto-discovers live IPOs from registrar portals (MUFG Link Intime)
+    and syncs them into the master directory without requiring manual admin entry.
+    """
+    logger.info("Running scheduled registrar IPO auto-sync...")
+    scraper = LinkIntimeScraper()
+    try:
+        companies = await scraper.get_active_companies()
+        if not companies:
+            logger.info("No active companies returned from registrar.")
+            return
+
+        async with AsyncSessionLocal() as db:
+            added_count = 0
+            for c in companies:
+                cid = c["id"]
+                cname = c["name"]
+                short_name = cname.split("-")[0].strip()
+
+                res = await db.execute(
+                    select(IPO).where(
+                        IPO.registrar_company_code == cid,
+                        IPO.registrar == "linkintime",
+                    )
+                )
+                existing = res.scalar_one_or_none()
+
+                if not existing:
+                    ipo = IPO(
+                        name=cname,
+                        short_name=short_name,
+                        registrar="linkintime",
+                        allotment_date=date.today(),
+                        status="allotting",
+                        registrar_company_code=cid,
+                        registrar_url="https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
+                        is_active=True,
+                    )
+                    db.add(ipo)
+                    added_count += 1
+                else:
+                    if existing.status not in ("archived", "allotting"):
+                        existing.status = "allotting"
+
+            await db.commit()
+            logger.info(f"Registrar sync complete. {added_count} new IPOs added to directory.")
+
+    except Exception as e:
+        logger.error(f"Error executing scheduled registrar sync: {e}")
+
+
+async def archive_expired_ipos_job():
+    """
+    Auto-archives IPOs that have passed their active window:
+    - 1 day after listing date
+    - 2 days after allotment date (if no listing date set)
+    Retires them from Directory/Dashboard while preserving History.
+    """
+    logger.info("Running scheduled IPO expiry/archive sweep...")
+    today = date.today()
+    listing_cutoff = today - timedelta(days=1)
+    allotment_cutoff = today - timedelta(days=2)
+
+    async with AsyncSessionLocal() as db:
+        try:
+            query = select(IPO).where(
+                and_(
+                    IPO.is_active == True,
+                    IPO.status != "archived",
+                    or_(
+                        and_(IPO.listing_date.isnot(None), IPO.listing_date < listing_cutoff),
+                        and_(IPO.listing_date.is_(None), IPO.allotment_date.isnot(None), IPO.allotment_date < allotment_cutoff),
+                    ),
+                )
+            )
+            result = await db.execute(query)
+            expired_ipos = result.scalars().all()
+
+            for ipo in expired_ipos:
+                logger.info(f"Archiving expired IPO: {ipo.short_name} (Allotment: {ipo.allotment_date}, Listing: {ipo.listing_date})")
+                ipo.status = "archived"
+
+            await db.commit()
+            logger.info(f"Archived {len(expired_ipos)} expired IPOs.")
+
+        except Exception as e:
+            logger.error(f"Error executing scheduled IPO archive check: {e}")
+
+
 async def check_allotment_dates_job():
     """
-    Check if any active IPOs have reached their allotment date.
-    Automatically flags them and initiates verification for linked users.
+    Checks active allotting IPOs and triggers verification sweeps for linked users.
     """
-    logger.info("Running scheduled allotment date checker...")
+    logger.info("Running scheduled allotment verification check...")
     today = date.today()
 
     async with AsyncSessionLocal() as db:
         try:
-            # Query IPOs whose allotment date is today or earlier and status is closed or upcoming
             query = select(IPO).where(
                 and_(
                     IPO.is_active == True,
-                    IPO.allotment_date <= today,
-                    IPO.status.in_(["upcoming", "open", "closed"]),
+                    IPO.status == "allotting",
                 )
             )
             result = await db.execute(query)
-            ready_ipos = result.scalars().all()
+            allotting_ipos = result.scalars().all()
 
-            for ipo in ready_ipos:
-                logger.info(f"IPO {ipo.short_name} reached allotment date. Updating status to 'allotting'.")
-                ipo.status = "allotting"
-                await db.commit()
-
-                # Find all distinct users who linked PANs for this IPO
+            for ipo in allotting_ipos:
+                # Find all users enrolled in this IPO
                 users_query = select(PanIpoLink.user_id).where(PanIpoLink.ipo_id == ipo.id).distinct()
                 user_ids = (await db.execute(users_query)).scalars().all()
 
                 for uid in user_ids:
-                    # Count linked PANs for user
                     links_query = select(PanIpoLink).where(
                         and_(PanIpoLink.ipo_id == ipo.id, PanIpoLink.user_id == uid)
                     )
@@ -58,10 +142,9 @@ async def check_allotment_dates_job():
                     if not user_links:
                         continue
 
-                    # Create a CheckJob
                     job = CheckJob(
                         ipo_id=ipo.id,
-                        triggered_by=None,  # Triggered by automated scheduler
+                        triggered_by=None,
                         status="queued",
                         total_pans=len(user_links),
                     )
@@ -69,8 +152,7 @@ async def check_allotment_dates_job():
                     await db.commit()
                     await db.refresh(job)
 
-                    # Trigger asynchronous execution
-                    logger.info(f"Queuing automatic check for user {uid} on IPO {ipo.short_name}")
+                    logger.info(f"Queuing automatic allotment check for user {uid} on IPO {ipo.short_name}")
                     scheduler.add_job(
                         run_check_job,
                         args=[str(job.id), str(ipo.id), str(uid)],
@@ -83,23 +165,43 @@ async def check_allotment_dates_job():
 
 
 def start_scheduler():
-    """Start the APScheduler background scheduler."""
+    """Start the APScheduler background jobs on industry release windows."""
     if not scheduler.running:
-        # Schedule check every 60 minutes
+        # 1. Sync live IPOs every 6 hours (run once immediately on boot)
+        scheduler.add_job(
+            sync_registrar_ipos_job,
+            "interval",
+            hours=6,
+            id="registrar_sync_job",
+            replace_existing=True,
+            next_run_time=datetime.now(timezone.utc),
+        )
+
+        # 2. Archive expired IPOs every 6 hours
+        scheduler.add_job(
+            archive_expired_ipos_job,
+            "interval",
+            hours=6,
+            id="archive_expired_ipos_job",
+            replace_existing=True,
+            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
+        )
+
+        # 3. Check and verify allotments every 3 hours for allotting IPOs
         scheduler.add_job(
             check_allotment_dates_job,
             "interval",
-            minutes=60,
-            id="hourly_allotment_check",
+            hours=3,
+            id="allotment_verification_job",
             replace_existing=True,
-            next_run_time=datetime.now(timezone.utc),  # Run immediately on launch
         )
+
         scheduler.start()
-        logger.info("APScheduler background scheduler started.")
+        logger.info("APScheduler started on 6-hour industry release intervals.")
 
 
 def stop_scheduler():
     """Gracefully shutdown the scheduler."""
     if scheduler.running:
         scheduler.shutdown(wait=False)
-        logger.info("APScheduler background scheduler stopped.")
+        logger.info("APScheduler stopped.")

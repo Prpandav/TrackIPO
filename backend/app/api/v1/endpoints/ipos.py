@@ -4,7 +4,8 @@ IPO endpoints — list IPOs, link/unlink members
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
+from datetime import date, timedelta
+from sqlalchemy import select, and_, or_
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
@@ -19,9 +20,25 @@ async def list_ipos(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """List all active IPOs with user's linked member IDs."""
+    """List all active/upcoming IPOs, automatically filtering out expired ones."""
+    today = date.today()
+    listing_cutoff = today - timedelta(days=1)
+    allotment_cutoff = today - timedelta(days=2)
+
+    not_expired = and_(
+        IPO.is_active == True,
+        IPO.status != "archived",
+        or_(
+            and_(IPO.listing_date.isnot(None), IPO.listing_date >= listing_cutoff),
+            and_(
+                IPO.listing_date.is_(None),
+                or_(IPO.allotment_date.is_(None), IPO.allotment_date >= allotment_cutoff),
+            ),
+        ),
+    )
+
     result = await db.execute(
-        select(IPO).where(IPO.is_active == True).order_by(IPO.allotment_date.desc())
+        select(IPO).where(not_expired).order_by(IPO.allotment_date.desc().nullslast())
     )
     ipos = result.scalars().all()
 

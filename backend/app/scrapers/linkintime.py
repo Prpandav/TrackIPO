@@ -1,140 +1,121 @@
 """
-Link Intime (MUFG) Allotment Scraper
-Website: https://linkintime.co.in/initial_offer/public-issues.html
+MUFG Link Intime Allotment Scraper (Production)
+Endpoint: https://in.mpms.mufg.com/Initial_Offer/public-issues.html
 
-Strategy:
-1. Direct API / POST simulation with session cookies
-2. OCR-based CAPTCHA fallback if image challenge present
-3. Fallback to manual_required
+Direct API Reverse-Engineered:
+1. Calls /Initial_Offer/IPO.aspx/generateToken
+2. Encrypts token with AES-128-CBC (key: '8080808080808080')
+3. Calls /Initial_Offer/IPO.aspx/SearchOnPan with clientid + PAN + encrypted token
+4. Parses XML response (<NewDataSet>) to determine Allotted / Not Allotted / Shares
 """
-import asyncio
+import base64
 import logging
-import random
-from typing import Dict, Any
+import xml.etree.ElementTree as ET
+from typing import Dict, Any, List
 
 import httpx
-from bs4 import BeautifulSoup
+from cryptography.hazmat.primitives import padding
+from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
 logger = logging.getLogger(__name__)
 
+BASE_URL = "https://in.mpms.mufg.com/Initial_Offer"
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Accept": "application/json, text/javascript, */*; q=0.01",
-    "Accept-Language": "en-IN,en;q=0.9",
-    "Referer": "https://linkintime.co.in/initial_offer/public-issues.html",
+    "Content-Type": "application/json; charset=utf-8",
+    "Referer": f"{BASE_URL}/public-issues.html",
     "X-Requested-With": "XMLHttpRequest",
+    "Accept": "application/json, text/javascript, */*; q=0.01",
 }
 
-BASE_URL = "https://linkintime.co.in"
+
+def _encrypt_token(raw_token: str) -> str:
+    """
+    Encrypts the token using Link Intime's AES-128-CBC scheme.
+    Key and IV are fixed in client JS as '8080808080808080'.
+    """
+    key = b"8080808080808080"
+    iv = b"8080808080808080"
+    padder = padding.PKCS7(128).padder()
+    padded_data = padder.update(raw_token.encode("utf-8")) + padder.finalize()
+    cipher = Cipher(algorithms.AES(key), modes.CBC(iv))
+    encryptor = cipher.encryptor()
+    ct = encryptor.update(padded_data) + encryptor.finalize()
+    return base64.b64encode(ct).decode("utf-8")
 
 
 class LinkIntimeScraper:
-    """
-    Scraper for Link Intime IPO allotment status.
-    Uses Direct API requests or form simulation with fallback to manual.
-    """
+    """Production scraper for MUFG Link Intime IPO allotment checks."""
+
+    async def get_active_companies(self) -> List[Dict[str, str]]:
+        """Fetch the live list of companies available for allotment check."""
+        async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True, timeout=20) as client:
+            await client.get(f"{BASE_URL}/public-issues.html")
+            resp = await client.post(f"{BASE_URL}/IPO.aspx/GetDetails", json={})
+            data = resp.json().get("d", "")
+            companies = []
+            if data:
+                try:
+                    root = ET.fromstring(data)
+                    for table in root.findall("Table"):
+                        cid = table.findtext("company_id", "").strip()
+                        cname = table.findtext("companyname", "").strip()
+                        if cid and cname:
+                            companies.append({"id": cid, "name": cname})
+                except Exception as e:
+                    logger.error(f"Failed to parse Link Intime companies XML: {e}")
+            return companies
 
     async def check(self, pan: str, company_code: str) -> Dict[str, Any]:
         """Check allotment status for a given PAN on Link Intime."""
+        pan_clean = pan.upper().strip()
 
-        # Attempt 1: Direct API endpoint check
         try:
-            result = await self._try_direct_request(pan, company_code)
-            if result.get("success"):
-                return result
+            async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True, timeout=25) as client:
+                # Step 1: Establish session cookies
+                await client.get(f"{BASE_URL}/public-issues.html")
+
+                # Step 2: Request token
+                tok_resp = await client.post(f"{BASE_URL}/IPO.aspx/generateToken", json={})
+                raw_token = tok_resp.json().get("d", "")
+                if not raw_token:
+                    raise ValueError("Failed to obtain security token from Link Intime")
+
+                encrypted_token = _encrypt_token(raw_token)
+
+                # Step 3: Search on PAN
+                payload = {
+                    "clientid": str(company_code),
+                    "PAN": pan_clean,
+                    "IFSC": "",
+                    "CHKVAL": "1",
+                    "token": encrypted_token,
+                }
+
+                search_resp = await client.post(f"{BASE_URL}/IPO.aspx/SearchOnPan", json=payload)
+                xml_data = search_resp.json().get("d", "")
+
+                return self._parse_xml_response(xml_data)
+
         except Exception as e:
-            logger.debug(f"Link Intime direct request failed: {e}")
-
-        # Attempt 2: OCR Fallback if form has image CAPTCHA
-        for attempt in range(2):
-            try:
-                result = await self._try_with_ocr(pan, company_code)
-                if result.get("success"):
-                    return result
-                await asyncio.sleep(random.uniform(1.5, 3.0))
-            except Exception as e:
-                logger.debug(f"Link Intime OCR attempt {attempt + 1} failed: {e}")
-
-        # Final Fallback
-        return {
-            "success": False,
-            "status": "manual_required",
-            "lots": None,
-            "shares": None,
-            "method": "manual",
-            "error": "Automated verification pending. Please verify via Link Intime portal.",
-        }
-
-    async def _try_direct_request(self, pan: str, company_code: str) -> Dict[str, Any]:
-        """
-        Attempts direct endpoint call.
-        Link Intime frequently updates their AJAX endpoints for public issues.
-        """
-        async with httpx.AsyncClient(headers=HEADERS, timeout=15, follow_redirects=True) as client:
-            # Fetch base page to establish session & cookies
-            resp = await client.get(f"{BASE_URL}/initial_offer/public-issues.html")
-            resp.raise_for_status()
-
-            payload = {
-                "clientid": company_code,
-                "PAN": pan.upper().strip(),
-                "txt_pan": pan.upper().strip(),
-            }
-
-            # Common Link Intime endpoint pattern
-            api_url = f"{BASE_URL}/IPO/SearchOnPan"
-            check_resp = await client.post(api_url, data=payload)
-
-            if check_resp.status_code == 200:
-                return self._parse_response(check_resp.text)
-            
-            return {"success": False}
-
-    async def _try_with_ocr(self, pan: str, company_code: str) -> Dict[str, Any]:
-        """Attempt reading captcha using OCR if required."""
-        try:
-            import easyocr
-        except ImportError:
-            raise RuntimeError("easyocr not installed.")
-
-        async with httpx.AsyncClient(headers=HEADERS, timeout=25, follow_redirects=True) as client:
-            resp = await client.get(f"{BASE_URL}/initial_offer/public-issues.html")
-            soup = BeautifulSoup(resp.text, "lxml")
-
-            captcha_img = soup.find("img", {"id": "imgCaptcha"}) or soup.find("img", {"class": "captcha-img"})
-            if not captcha_img or not captcha_img.get("src"):
-                raise ValueError("Captcha image not located on Link Intime page")
-
-            src = captcha_img["src"]
-            captcha_url = src if src.startswith("http") else f"{BASE_URL}/{src.lstrip('/')}"
-            c_resp = await client.get(captcha_url)
-            
-            reader = easyocr.Reader(["en"], gpu=False, verbose=False)
-            ocr_res = reader.readtext(c_resp.content, detail=0)
-            captcha_text = "".join(ocr_res).strip().replace(" ", "")
-
-            payload = {
-                "clientid": company_code,
-                "PAN": pan.upper().strip(),
-                "captcha": captcha_text,
-            }
-
-            post_resp = await client.post(f"{BASE_URL}/IPO/SearchOnPan", data=payload)
-            return self._parse_response(post_resp.text)
-
-    def _parse_response(self, text: str) -> Dict[str, Any]:
-        """Parse JSON or HTML response from Link Intime."""
-        content = text.lower()
-        if "allotted" in content and "not allotted" not in content:
+            logger.error(f"Link Intime check error for PAN {pan_clean[:5]}...: {e}")
             return {
-                "success": True,
-                "status": "allotted",
-                "lots": 1,
+                "success": False,
+                "status": "manual_required",
+                "lots": None,
                 "shares": None,
-                "method": "http_post",
-                "error": None,
+                "method": "manual",
+                "error": str(e),
             }
-        elif "not allotted" in content or "no record found" in content or "zero" in content:
+
+    def _parse_xml_response(self, xml_str: str) -> Dict[str, Any]:
+        """
+        Parses Link Intime NewDataSet XML:
+        - If <NewDataSet /> or empty Table -> not allotted (or not applied)
+        - If <ALLOT> > 0 -> allotted with shares
+        """
+        if not xml_str or "<NewDataSet />" in xml_str or "<NewDataSet/>" in xml_str:
             return {
                 "success": True,
                 "status": "not_allotted",
@@ -143,12 +124,49 @@ class LinkIntimeScraper:
                 "method": "http_post",
                 "error": None,
             }
-        
-        return {
-            "success": False,
-            "status": "manual_required",
-            "lots": None,
-            "shares": None,
-            "method": "manual",
-            "error": "Unrecognized response content.",
-        }
+
+        try:
+            root = ET.fromstring(xml_str)
+            table = root.find("Table")
+            if table is None:
+                return {
+                    "success": True,
+                    "status": "not_allotted",
+                    "lots": 0,
+                    "shares": 0,
+                    "method": "http_post",
+                    "error": None,
+                }
+
+            allot_text = table.findtext("ALLOT", "0").strip()
+            shares = int(allot_text) if allot_text.isdigit() else 0
+
+            if shares > 0:
+                return {
+                    "success": True,
+                    "status": "allotted",
+                    "lots": 1,  # minimum 1 lot allotted
+                    "shares": shares,
+                    "method": "http_post",
+                    "error": None,
+                }
+            else:
+                return {
+                    "success": True,
+                    "status": "not_allotted",
+                    "lots": 0,
+                    "shares": 0,
+                    "method": "http_post",
+                    "error": None,
+                }
+
+        except Exception as e:
+            logger.warning(f"Failed to parse XML response '{xml_str}': {e}")
+            return {
+                "success": False,
+                "status": "manual_required",
+                "lots": None,
+                "shares": None,
+                "method": "manual",
+                "error": "Could not parse registrar response.",
+            }
