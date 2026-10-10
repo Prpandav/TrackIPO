@@ -3,10 +3,11 @@ Allotment check endpoints — trigger checking + job status polling
 """
 from uuid import UUID
 from datetime import datetime, timezone
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.core.limiter import limiter
 from app.core.dependencies import get_current_user
 from app.db.session import get_db, AsyncSessionLocal
 from app.db.models import IPO, PanIpoLink, AllotmentResult, CheckJob, Member, User
@@ -16,7 +17,9 @@ router = APIRouter()
 
 
 @router.post("/ipos/{ipo_id}/check", status_code=202)
+@limiter.limit("20/minute")
 async def trigger_check(
+    request: Request,
     ipo_id: UUID,
     background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_user),

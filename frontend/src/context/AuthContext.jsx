@@ -40,13 +40,21 @@ export const AuthProvider = ({ children }) => {
     return await login(email, password);
   };
 
+  const loginWithGoogle = async (credential) => {
+    const res = await apiClient.post('/auth/google', { credential });
+    localStorage.setItem('token', res.data.access_token);
+    const userRes = await apiClient.get('/auth/me');
+    setUser(userRes.data);
+    return userRes.data;
+  };
+
   const logout = () => {
     localStorage.removeItem('token');
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, login, register, logout, loading }}>
+    <AuthContext.Provider value={{ user, login, register, loginWithGoogle, logout, loading }}>
       {children}
     </AuthContext.Provider>
   );

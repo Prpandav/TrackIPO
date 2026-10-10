@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Lock, Mail, Loader2, AlertCircle } from 'lucide-react';
+import { GoogleLoginButton } from '../components/GoogleLoginButton';
 
 export const Register = () => {
   const [email, setEmail] = useState('');
@@ -38,11 +39,13 @@ export const Register = () => {
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-slate-50 py-12 px-4 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 bg-white p-8 rounded-xl shadow-sm border border-slate-200">
+      <div className="max-w-md w-full space-y-6 bg-white p-8 rounded-2xl shadow-sm border border-slate-200">
         <div className="text-center">
-          <h1 className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-            TrackIPO
-          </h1>
+          <Link to="/" className="inline-block">
+            <h1 className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+              TrackIPO
+            </h1>
+          </Link>
           <h2 className="mt-2 text-xl font-semibold text-slate-800">
             Create your account
           </h2>
@@ -58,7 +61,22 @@ export const Register = () => {
           </div>
         )}
 
-        <form className="mt-8 space-y-4" onSubmit={handleSubmit}>
+        {/* Google One-Tap & OAuth Button */}
+        <div>
+          <GoogleLoginButton text="Sign up with Google" />
+          <div className="relative my-5">
+            <div className="absolute inset-0 flex items-center">
+              <div className="w-full border-t border-slate-200" />
+            </div>
+            <div className="relative flex justify-center text-xs">
+              <span className="bg-white px-2 text-slate-400 uppercase tracking-wider font-medium">
+                Or with email
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <form className="space-y-4" onSubmit={handleSubmit}>
           <div>
             <label className="block text-xs font-semibold text-slate-700 uppercase tracking-wider mb-1">
               Email Address

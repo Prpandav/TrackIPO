@@ -1,21 +1,26 @@
 """
-Auth endpoints — register, login, password reset
+Auth endpoints — register, login, Google OAuth, password reset
 """
-from fastapi import APIRouter, Depends, HTTPException, status
+import secrets
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
+from app.core.config import settings
+from app.core.limiter import limiter
 from app.core.security import hash_password, verify_password, create_access_token, validate_pan
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.db.models import User
-from app.schemas.auth import RegisterRequest, LoginRequest, TokenResponse, UserResponse
+from app.schemas.auth import RegisterRequest, LoginRequest, GoogleAuthRequest, TokenResponse, UserResponse
 
 router = APIRouter()
 
 
 @router.post("/register", response_model=UserResponse, status_code=201)
-async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("5/minute")
+async def register(request: Request, body: RegisterRequest, db: AsyncSession = Depends(get_db)):
     """Register a new user account."""
     # Check email not already taken
     existing = await db.execute(select(User).where(User.email == body.email.lower()))
@@ -33,7 +38,8 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
+@limiter.limit("5/minute")
+async def login(request: Request, body: LoginRequest, db: AsyncSession = Depends(get_db)):
     """Login and receive a JWT access token."""
     result = await db.execute(select(User).where(User.email == body.email.lower()))
     user = result.scalar_one_or_none()
@@ -49,6 +55,60 @@ async def login(body: LoginRequest, db: AsyncSession = Depends(get_db)):
 
     token = create_access_token(str(user.id), is_admin=user.is_admin)
     return {"access_token": token, "token_type": "bearer", "expires_in": 86400}
+
+
+@router.post("/google", response_model=TokenResponse)
+@limiter.limit("10/minute")
+async def google_auth(request: Request, body: GoogleAuthRequest, db: AsyncSession = Depends(get_db)):
+    """Verify Google OAuth ID token and login or auto-register user."""
+    token = body.credential.strip()
+    if not token:
+        raise HTTPException(status_code=400, detail="Missing Google credential token")
+
+    try:
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(
+                "https://oauth2.googleapis.com/tokeninfo",
+                params={"id_token": token},
+            )
+            if resp.status_code != 200:
+                raise HTTPException(status_code=401, detail="Invalid Google authentication token")
+
+            payload = resp.json()
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail="Failed to verify token with Google")
+
+    email = payload.get("email")
+    email_verified = payload.get("email_verified")
+    if not email or (isinstance(email_verified, str) and email_verified.lower() != "true") and not email_verified:
+        raise HTTPException(status_code=400, detail="Google email is unverified or missing")
+
+    email_clean = email.lower().strip()
+
+    # Find or auto-create user
+    result = await db.execute(select(User).where(User.email == email_clean))
+    user = result.scalar_one_or_none()
+
+    if not user:
+        random_pwd = secrets.token_urlsafe(32)
+        user = User(
+            email=email_clean,
+            hashed_password=hash_password(random_pwd),
+            is_active=True,
+            is_admin=False,
+            email_notifications=True,
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is deactivated")
+
+    jwt_token = create_access_token(str(user.id), is_admin=user.is_admin)
+    return {"access_token": jwt_token, "token_type": "bearer", "expires_in": 86400}
 
 
 @router.get("/me", response_model=UserResponse)

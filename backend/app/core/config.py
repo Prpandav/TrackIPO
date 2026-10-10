@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     ADMIN_EMAIL: str = ""
     ADMIN_PASSWORD: str = ""
 
+    # Google OAuth
+    GOOGLE_CLIENT_ID: str = ""
+
     # Optional V2
     TELEGRAM_BOT_TOKEN: str = ""
     TWOCAPTCHA_API_KEY: str = ""

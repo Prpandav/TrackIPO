@@ -1,10 +1,12 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Navbar } from './components/Navbar';
 import { BottomNav } from './components/BottomNav';
+import { Loader2 } from 'lucide-react';
+import { LandingPage } from './pages/LandingPage';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
 import { Dashboard } from './pages/Dashboard';
@@ -24,27 +26,39 @@ function AppLayout({ children }) {
   );
 }
 
-export function App() {
-  return (
-    <BrowserRouter>
-      <AuthProvider>
-        <ToastProvider>
-          <Routes>
-            {/* Public Authentication routes */}
-            <Route path="/login" element={<Login />} />
-            <Route path="/register" element={<Register />} />
+function AppRoutes() {
+  const { user, loading } = useAuth();
 
-            {/* Authenticated user routes */}
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <AppLayout>
-                    <Dashboard />
-                  </AppLayout>
-                </ProtectedRoute>
-              }
-            />
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      </div>
+    );
+  }
+
+  return (
+    <Routes>
+      {/* Explicit Landing Route */}
+      <Route path="/landing" element={<LandingPage />} />
+
+      {/* Public Authentication routes: if already logged in, redirect to dashboard */}
+      <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+      <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
+
+      {/* Root Route: Dashboard if logged in, Landing Page if visitor */}
+      <Route
+        path="/"
+        element={
+          user ? (
+            <AppLayout>
+              <Dashboard />
+            </AppLayout>
+          ) : (
+            <LandingPage />
+          )
+        }
+      />
             <Route
               path="/members"
               element={
@@ -99,7 +113,16 @@ export function App() {
             />
 
             <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+    </Routes>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <ToastProvider>
+          <AppRoutes />
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

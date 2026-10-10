@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import apiClient from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -7,6 +8,7 @@ import { Bell, ShieldAlert, Check, Loader2, Mail, AlertTriangle } from 'lucide-r
 export const Settings = () => {
   const { user, logout } = useAuth();
   const { showToast } = useToast();
+  const navigate = useNavigate();
   const [emailNotifications, setEmailNotifications] = useState(true);
   const [telegramChatId, setTelegramChatId] = useState('');
   const [saving, setSaving] = useState(false);
@@ -53,6 +55,7 @@ export const Settings = () => {
       showToast('Your account and all associated data have been deleted', 'success');
       setShowDeleteConfirm(false);
       logout();
+      navigate('/');
     } catch (err) {
       showToast(err.response?.data?.detail || 'Failed to delete account', 'error');
     } finally {

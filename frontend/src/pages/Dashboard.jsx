@@ -4,7 +4,7 @@ import { useToast } from '../context/ToastContext';
 import { StatusBadge } from '../components/StatusBadge';
 import { 
   CheckCircle2, XCircle, Clock, AlertTriangle, RefreshCw, 
-  Play, Loader2, Award, ArrowUpRight
+  Play, Loader2, Award, ArrowUpRight, X
 } from 'lucide-react';
 
 export const Dashboard = () => {
@@ -33,7 +33,9 @@ export const Dashboard = () => {
   // Poll job status if a check job is active
   useEffect(() => {
     let interval = null;
-    if (activeJob?.job_id) {
+    let autoDismissTimer = null;
+
+    if (activeJob?.job_id && activeJob.status !== 'completed' && activeJob.status !== 'failed') {
       interval = setInterval(async () => {
         try {
           const res = await apiClient.get(`/jobs/${activeJob.job_id}/status`);
@@ -48,17 +50,31 @@ export const Dashboard = () => {
               } else {
                 showToast('Allotment verification complete.', 'info');
               }
+            } else if (res.data.status === 'failed') {
+              showToast('Verification failed. Registrar portal may be busy.', 'error');
             }
+
+            // Auto-dismiss the banner after 3 seconds so user doesn't have to reload or switch pages
+            autoDismissTimer = setTimeout(() => {
+              setActiveJob(null);
+            }, 3000);
           }
         } catch (e) {
           console.error('Error polling job:', e);
           clearInterval(interval);
           setCheckingIpoId(null);
+          autoDismissTimer = setTimeout(() => {
+            setActiveJob(null);
+          }, 2000);
         }
-      }, 3000);
+      }, 2500);
     }
-    return () => clearInterval(interval);
-  }, [activeJob?.job_id]);
+
+    return () => {
+      if (interval) clearInterval(interval);
+      if (autoDismissTimer) clearTimeout(autoDismissTimer);
+    };
+  }, [activeJob?.job_id, activeJob?.status]);
 
   const handleCheckAll = async (ipoId, ipoName) => {
     setCheckingIpoId(ipoId);
@@ -170,23 +186,71 @@ export const Dashboard = () => {
 
       {/* Active Check Job Banner */}
       {activeJob && (
-        <div className="p-4 bg-blue-50/90 border border-blue-200 rounded-2xl space-y-2.5">
+        <div
+          className={`p-4 rounded-2xl border transition-all duration-300 space-y-2.5 ${
+            activeJob.status === 'completed'
+              ? 'bg-emerald-50/90 border-emerald-200 text-emerald-950'
+              : activeJob.status === 'failed'
+              ? 'bg-rose-50/90 border-rose-200 text-rose-950'
+              : 'bg-blue-50/90 border-blue-200 text-blue-950'
+          }`}
+        >
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
-              <span className="text-xs sm:text-sm font-semibold text-blue-900">
-                Live Registrar Check ({activeJob.checked_pans || 0} / {activeJob.total_pans || 0})
+              {activeJob.status === 'completed' ? (
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+              ) : activeJob.status === 'failed' ? (
+                <AlertTriangle className="w-4 h-4 text-rose-600" />
+              ) : (
+                <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+              )}
+              <span className="text-xs sm:text-sm font-semibold">
+                {activeJob.status === 'completed'
+                  ? `Live Check Complete (${activeJob.checked_pans || 0} / ${activeJob.total_pans || 0} Verified)`
+                  : activeJob.status === 'failed'
+                  ? 'Verification Incomplete (Registrar Busy)'
+                  : `Live Registrar Check (${activeJob.checked_pans || 0} / ${activeJob.total_pans || 0})`}
               </span>
             </div>
-            <span className="text-[10px] sm:text-xs text-blue-700 uppercase font-bold tracking-wider px-2 py-0.5 bg-blue-100 rounded-full">
-              {activeJob.status}
-            </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`text-[10px] sm:text-xs uppercase font-bold tracking-wider px-2 py-0.5 rounded-full ${
+                  activeJob.status === 'completed'
+                    ? 'bg-emerald-100 text-emerald-800'
+                    : activeJob.status === 'failed'
+                    ? 'bg-rose-100 text-rose-800'
+                    : 'bg-blue-100 text-blue-700'
+                }`}
+              >
+                {activeJob.status}
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveJob(null)}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg transition"
+                title="Dismiss"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <div className="w-full bg-blue-200/70 rounded-full h-2 overflow-hidden">
+          <div className="w-full bg-slate-200/70 rounded-full h-2 overflow-hidden">
             <div
-              className="bg-blue-600 h-2 transition-all duration-300 rounded-full"
+              className={`h-2 transition-all duration-300 rounded-full ${
+                activeJob.status === 'completed'
+                  ? 'bg-emerald-600'
+                  : activeJob.status === 'failed'
+                  ? 'bg-rose-500'
+                  : 'bg-blue-600'
+              }`}
               style={{
-                width: `${activeJob.total_pans ? Math.round(((activeJob.checked_pans || 0) / activeJob.total_pans) * 100) : 0}%`,
+                width: `${
+                  activeJob.status === 'completed'
+                    ? 100
+                    : activeJob.total_pans
+                    ? Math.round(((activeJob.checked_pans || 0) / activeJob.total_pans) * 100)
+                    : 15
+                }%`,
               }}
             />
           </div>

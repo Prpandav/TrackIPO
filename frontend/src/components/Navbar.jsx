@@ -1,11 +1,17 @@
 import React from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { LayoutDashboard, Users, FileSpreadsheet, History, Settings, Shield, LogOut } from 'lucide-react';
 
 export const Navbar = () => {
   const { user, logout } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  const handleLogout = () => {
+    logout();
+    navigate('/');
+  };
 
   const navLinks = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -63,7 +69,7 @@ export const Navbar = () => {
               {user?.email}
             </span>
             <button
-              onClick={logout}
+              onClick={handleLogout}
               className="inline-flex items-center gap-1.5 text-xs text-slate-600 hover:text-red-600 px-2.5 py-1.5 sm:px-3 sm:py-1.5 rounded-lg border border-slate-200 hover:border-red-200 hover:bg-red-50/50 transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
