@@ -30,7 +30,7 @@ export const Login = () => {
       <div className="max-w-md w-full space-y-8 bg-white p-8 rounded-xl shadow-sm border border-slate-200">
         <div className="text-center">
           <h1 className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
-            AutoIPO
+            TrackIPO
           </h1>
           <h2 className="mt-2 text-xl font-semibold text-slate-800">
             Sign in to your account

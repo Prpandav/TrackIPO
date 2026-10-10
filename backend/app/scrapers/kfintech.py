@@ -1,209 +1,206 @@
 """
-KFintech Allotment Scraper
-Website: https://ipostatus.kfintech.com/ipostatus
+KFintech Allotment Scraper (Production)
+Endpoint: https://0uz601ms56.execute-api.ap-south-1.amazonaws.com/prod/api/query?type=pan
+Website: https://ipostatus.kfintech.com/
 
-Strategy:
-1. Try direct HTTP POST (bypass CAPTCHA layer)
-2. If fails, download CAPTCHA image + OCR → retry
-3. If still fails → return manual_required
+Direct REST API Reverse-Engineered:
+1. Calls AWS API Gateway endpoint with headers:
+   reqparam: <PAN>
+   client_id: <company_code>
+2. No CAPTCHA required
+3. Direct JSON response parsing for Allotted / Not Allotted / Shares
 """
 import asyncio
-import random
+import json
 import logging
-from io import BytesIO
+import re
+from typing import Dict, Any, List
 
 import httpx
-from bs4 import BeautifulSoup
 
 logger = logging.getLogger(__name__)
 
+API_URL = "https://0uz601ms56.execute-api.ap-south-1.amazonaws.com/prod/api/query?type=pan"
+PORTAL_URL = "https://ipostatus.kfintech.com"
+
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "en-IN,en;q=0.9",
+    "Accept": "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Origin": "https://ipostatus.kfintech.com",
     "Referer": "https://ipostatus.kfintech.com/",
+    "Access-Control-Allow-Origin": "*",
 }
-
-BASE_URL = "https://ipostatus.kfintech.com"
 
 
 class KFintechScraper:
-    """
-    Scraper for KFintech IPO allotment status.
-    
-    NOTE: This scraper needs to be calibrated by inspecting
-    the actual KFintech network requests using browser DevTools.
-    The form field names and endpoints below are placeholders —
-    update them by inspecting a real submission at ipostatus.kfintech.com
-    """
+    """Production scraper for KFin Technologies (KFintech) IPO allotment checks."""
 
-    async def check(self, pan: str, company_code: str) -> dict:
-        """Check allotment status for a PAN on KFintech."""
-
-        # Attempt 1: Direct POST (CAPTCHA bypass)
+    async def get_active_companies(self) -> List[Dict[str, str]]:
+        """Fetch the live list of companies available for allotment check on KFintech."""
         try:
-            result = await self._try_direct_post(pan, company_code)
-            if result["success"]:
-                return result
+            async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True, timeout=20) as client:
+                # 1. Fetch index.html to find current JS bundle filename
+                resp = await client.get(f"{PORTAL_URL}/")
+                js_match = re.search(r'src="(\./static/js/main\.[a-zA-Z0-9]+\.js)"', resp.text)
+                if js_match:
+                    js_url = f"{PORTAL_URL}/" + js_match.group(1).lstrip("./")
+                else:
+                    js_url = f"{PORTAL_URL}/static/js/main.4c025f52.js"
+
+                # 2. Fetch JS bundle to extract companies JSON
+                js_resp = await client.get(js_url)
+                match = re.search(r'rf\s*=\s*JSON\.parse\(\'([^\']+)\'\)', js_resp.text)
+                if match:
+                    raw_json = match.group(1).encode().decode("unicode_escape")
+                    companies = json.loads(raw_json)
+                    return [{"id": str(c["clientId"]).strip(), "name": c["name"].strip()} for c in companies]
+
+                # Fallback regex if rf structure changes
+                m2 = re.search(r'\[\{"clientId"[^\]]+\]', js_resp.text)
+                if m2:
+                    companies = json.loads(m2.group(0))
+                    return [{"id": str(c["clientId"]).strip(), "name": c["name"].strip()} for c in companies]
+
         except Exception as e:
-            logger.debug(f"KFintech direct POST failed: {e}")
+            logger.error(f"Failed to fetch KFintech active companies: {e}")
 
-        # Attempt 2: OCR-based CAPTCHA solving (retry 3 times)
-        for attempt in range(3):
-            try:
-                result = await self._try_with_ocr(pan, company_code)
-                if result["success"]:
-                    return result
-                await asyncio.sleep(random.uniform(1, 3))
-            except Exception as e:
-                logger.debug(f"KFintech OCR attempt {attempt + 1} failed: {e}")
+        return []
 
-        # Fallback: manual required
-        return {
-            "success": False,
-            "status": "manual_required",
-            "lots": None,
-            "shares": None,
-            "method": "manual",
-            "error": "All automated attempts failed. Please check manually.",
-        }
+    async def check(self, pan: str, company_code: str) -> Dict[str, Any]:
+        """Check allotment status for a given PAN on KFintech."""
+        pan_clean = pan.upper().strip()
+        code_clean = str(company_code).strip()
 
-    async def _try_direct_post(self, pan: str, company_code: str) -> dict:
-        """
-        Try to submit form data directly without solving CAPTCHA.
-        
-        TODO: Inspect KFintech's actual POST endpoint and form fields
-        using browser DevTools → Network tab → Submit form → copy as cURL
-        Then update the URL and form_data below.
-        """
-        async with httpx.AsyncClient(headers=HEADERS, timeout=15, follow_redirects=True) as client:
-            # Step 1: Get the page to obtain session cookies + hidden fields
-            page_resp = await client.get(f"{BASE_URL}/ipostatus")
-            page_resp.raise_for_status()
-
-            soup = BeautifulSoup(page_resp.text, "lxml")
-
-            # Extract hidden form fields (update field names after inspection)
-            # Example: __VIEWSTATE, __EVENTVALIDATION, etc.
-            hidden_fields = {}
-            for inp in soup.find_all("input", {"type": "hidden"}):
-                name = inp.get("name")
-                value = inp.get("value", "")
-                if name:
-                    hidden_fields[name] = value
-
-            # Step 2: Submit without CAPTCHA
-            # TODO: Update these field names after inspecting the actual form
-            form_data = {
-                **hidden_fields,
-                "CompanyCode": company_code,   # Update field name
-                "PanNo": pan,                  # Update field name
-                "CaptchaText": "",             # Try empty first
-            }
-
-            resp = await client.post(f"{BASE_URL}/ipostatus", data=form_data)
-            return self._parse_response(resp.text)
-
-    async def _try_with_ocr(self, pan: str, company_code: str) -> dict:
-        """
-        Load CAPTCHA image, solve with EasyOCR, then submit.
-        
-        TODO: Update CAPTCHA image selector after inspecting the page.
-        """
-        try:
-            import easyocr
-        except ImportError:
-            raise RuntimeError("easyocr not installed. Run: pip install easyocr")
-
-        async with httpx.AsyncClient(headers=HEADERS, timeout=30, follow_redirects=True) as client:
-            # Load page
-            page_resp = await client.get(f"{BASE_URL}/ipostatus")
-            soup = BeautifulSoup(page_resp.text, "lxml")
-
-            # TODO: Find the CAPTCHA image tag — update selector after inspection
-            # Example: captcha_img = soup.find("img", {"id": "imgCaptcha"})
-            captcha_img = soup.find("img", {"id": "imgCaptcha"})
-            if not captcha_img:
-                raise ValueError("CAPTCHA image not found on page")
-
-            captcha_url = BASE_URL + captcha_img["src"]
-            captcha_resp = await client.get(captcha_url)
-            captcha_bytes = captcha_resp.content
-
-            # Solve with OCR
-            reader = easyocr.Reader(["en"], gpu=False, verbose=False)
-            ocr_results = reader.readtext(captcha_bytes, detail=0)
-            captcha_text = "".join(ocr_results).strip().replace(" ", "")
-
-            if not captcha_text:
-                raise ValueError("OCR could not read CAPTCHA")
-
-            # Extract hidden fields
-            hidden_fields = {}
-            for inp in soup.find_all("input", {"type": "hidden"}):
-                name = inp.get("name")
-                if name:
-                    hidden_fields[name] = inp.get("value", "")
-
-            # Submit with OCR answer
-            form_data = {
-                **hidden_fields,
-                "CompanyCode": company_code,
-                "PanNo": pan,
-                "CaptchaText": captcha_text,
-            }
-            resp = await client.post(f"{BASE_URL}/ipostatus", data=form_data)
-            return self._parse_response(resp.text)
-
-    def _parse_response(self, html: str) -> dict:
-        """
-        Parse the HTML response to extract allotment status.
-        
-        TODO: Inspect actual KFintech response HTML to find the right selectors.
-        Look for text like "Allotted", "Not Allotted", number of shares, etc.
-        """
-        soup = BeautifulSoup(html, "lxml")
-        page_text = soup.get_text().lower()
-
-        # Common patterns in KFintech responses — update after actual inspection
-        if "allotted" in page_text and "not allotted" not in page_text:
-            # Try to extract lot count
-            lots = None
-            shares = None
-            # TODO: Add specific table/div parsing for lot/share count
-
-            return {
-                "success": True,
-                "status": "allotted",
-                "lots": lots,
-                "shares": shares,
-                "method": "http_post",
-                "error": None,
-            }
-        elif "not allotted" in page_text or "not eligible" in page_text:
-            return {
-                "success": True,
-                "status": "not_allotted",
-                "lots": None,
-                "shares": None,
-                "method": "http_post",
-                "error": None,
-            }
-        elif "invalid" in page_text or "error" in page_text:
-            return {
-                "success": False,
-                "status": "failed",
-                "lots": None,
-                "shares": None,
-                "method": "http_post",
-                "error": "Invalid response or wrong CAPTCHA",
-            }
-        else:
+        if not pan_clean or not code_clean:
             return {
                 "success": False,
                 "status": "manual_required",
                 "lots": None,
                 "shares": None,
-                "method": "http_post",
-                "error": "Could not parse response — manual check needed",
+                "method": "api",
+                "error": "Missing PAN or Company Code",
+            }
+
+        headers = {
+            **HEADERS,
+            "reqparam": pan_clean,
+            "client_id": code_clean,
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=25, follow_redirects=True) as client:
+                resp = await client.get(API_URL, headers=headers)
+
+                # Case 1: Allotment record found (HTTP 200)
+                if resp.status_code == 200:
+                    try:
+                        data = resp.json()
+                        records = []
+                        if isinstance(data, dict):
+                            if "data" in data and isinstance(data["data"], list):
+                                records = data["data"]
+                            elif "error" in data:
+                                return {
+                                    "success": True,
+                                    "status": "not_allotted",
+                                    "lots": 0,
+                                    "shares": 0,
+                                    "method": "api",
+                                    "error": None,
+                                }
+                            else:
+                                records = [data]
+                        elif isinstance(data, list):
+                            records = data
+
+                        if records:
+                            item = records[0]
+                            allot_str = str(item.get("All_Shares", "0")).strip()
+                            allot_shares = int(allot_str) if allot_str.isdigit() else 0
+
+                            if allot_shares > 0:
+                                return {
+                                    "success": True,
+                                    "status": "allotted",
+                                    "lots": 1,
+                                    "shares": allot_shares,
+                                    "method": "api",
+                                    "applicant_name": item.get("Name"),
+                                    "application_no": item.get("Appln_No"),
+                                    "error": None,
+                                }
+                            else:
+                                return {
+                                    "success": True,
+                                    "status": "not_allotted",
+                                    "lots": 0,
+                                    "shares": 0,
+                                    "method": "api",
+                                    "applicant_name": item.get("Name"),
+                                    "application_no": item.get("Appln_No"),
+                                    "error": None,
+                                }
+                        else:
+                            return {
+                                "success": True,
+                                "status": "not_allotted",
+                                "lots": 0,
+                                "shares": 0,
+                                "method": "api",
+                                "error": None,
+                            }
+                    except Exception as parse_err:
+                        logger.error(f"Error parsing KFintech 200 response: {parse_err}")
+
+                # Case 2: Not found / not applied (HTTP 404 with {"error": "Record Not Found"})
+                elif resp.status_code == 404:
+                    return {
+                        "success": True,
+                        "status": "not_allotted",
+                        "lots": 0,
+                        "shares": 0,
+                        "method": "api",
+                        "error": None,
+                    }
+
+                # Case 3: Rate limited or server error
+                elif resp.status_code in (429, 500, 502, 503, 504):
+                    logger.warning(f"KFintech server error HTTP {resp.status_code}")
+                    return {
+                        "success": False,
+                        "status": "manual_required",
+                        "lots": None,
+                        "shares": None,
+                        "method": "api",
+                        "error": f"KFintech gateway busy ({resp.status_code})",
+                    }
+
+                return {
+                    "success": False,
+                    "status": "manual_required",
+                    "lots": None,
+                    "shares": None,
+                    "method": "api",
+                    "error": f"Unexpected response code {resp.status_code}",
+                }
+
+        except httpx.TimeoutException:
+            return {
+                "success": False,
+                "status": "manual_required",
+                "lots": None,
+                "shares": None,
+                "method": "api",
+                "error": "Request timed out connecting to KFintech",
+            }
+        except Exception as e:
+            logger.error(f"KFintech check failed: {e}")
+            return {
+                "success": False,
+                "status": "manual_required",
+                "lots": None,
+                "shares": None,
+                "method": "api",
+                "error": str(e),
             }

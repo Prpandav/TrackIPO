@@ -15,6 +15,8 @@ from app.db.session import AsyncSessionLocal
 from app.db.models import IPO, PanIpoLink, CheckJob
 from app.services.checker import run_check_job
 from app.scrapers.linkintime import LinkIntimeScraper
+from app.scrapers.kfintech import KFintechScraper
+from app.scrapers.bigshare import BigshareScraper
 
 logger = logging.getLogger(__name__)
 
@@ -23,54 +25,129 @@ scheduler = AsyncIOScheduler()
 
 async def sync_registrar_ipos_job():
     """
-    Auto-discovers live IPOs from registrar portals (MUFG Link Intime)
+    Auto-discovers live IPOs from registrar portals (MUFG Link Intime & KFintech)
     and syncs them into the master directory without requiring manual admin entry.
     """
     logger.info("Running scheduled registrar IPO auto-sync...")
-    scraper = LinkIntimeScraper()
+    
+    # 1. Sync Link Intime
     try:
-        companies = await scraper.get_active_companies()
-        if not companies:
-            logger.info("No active companies returned from registrar.")
-            return
+        li_scraper = LinkIntimeScraper()
+        li_companies = await li_scraper.get_active_companies()
+        if li_companies:
+            async with AsyncSessionLocal() as db:
+                added_count = 0
+                for c in li_companies:
+                    cid = c["id"]
+                    cname = c["name"]
+                    short_name = cname.split("-")[0].strip()
 
-        async with AsyncSessionLocal() as db:
-            added_count = 0
-            for c in companies:
-                cid = c["id"]
-                cname = c["name"]
-                short_name = cname.split("-")[0].strip()
-
-                res = await db.execute(
-                    select(IPO).where(
-                        IPO.registrar_company_code == cid,
-                        IPO.registrar == "linkintime",
+                    res = await db.execute(
+                        select(IPO).where(
+                            IPO.registrar_company_code == cid,
+                            IPO.registrar == "linkintime",
+                        )
                     )
-                )
-                existing = res.scalar_one_or_none()
+                    existing = res.scalar_one_or_none()
 
-                if not existing:
-                    ipo = IPO(
-                        name=cname,
-                        short_name=short_name,
-                        registrar="linkintime",
-                        allotment_date=date.today(),
-                        status="allotting",
-                        registrar_company_code=cid,
-                        registrar_url="https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
-                        is_active=True,
-                    )
-                    db.add(ipo)
-                    added_count += 1
-                else:
-                    if existing.status not in ("archived", "allotting"):
-                        existing.status = "allotting"
+                    if not existing:
+                        ipo = IPO(
+                            name=cname,
+                            short_name=short_name,
+                            registrar="linkintime",
+                            allotment_date=date.today(),
+                            status="allotting",
+                            registrar_company_code=cid,
+                            registrar_url="https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
+                            is_active=True,
+                        )
+                        db.add(ipo)
+                        added_count += 1
 
-            await db.commit()
-            logger.info(f"Registrar sync complete. {added_count} new IPOs added to directory.")
-
+                await db.commit()
+                logger.info(f"Link Intime sync complete. {added_count} new IPOs added.")
     except Exception as e:
-        logger.error(f"Error executing scheduled registrar sync: {e}")
+        logger.error(f"Error syncing Link Intime IPOs: {e}")
+
+    # 2. Sync KFintech (latest active equity IPOs)
+    try:
+        kf_scraper = KFintechScraper()
+        kf_companies = await kf_scraper.get_active_companies()
+        if kf_companies:
+            async with AsyncSessionLocal() as db:
+                added_count = 0
+                # Take active IPOs, filtering out pure NCD bond series
+                equity_ipos = [c for c in kf_companies if "NCD" not in c["name"].upper()][:15]
+                for c in equity_ipos:
+                    cid = c["id"]
+                    cname = c["name"]
+                    short_name = cname.split("-")[0].strip()
+
+                    res = await db.execute(
+                        select(IPO).where(
+                            IPO.registrar_company_code == cid,
+                            IPO.registrar == "kfintech",
+                        )
+                    )
+                    existing = res.scalar_one_or_none()
+
+                    if not existing:
+                        ipo = IPO(
+                            name=cname,
+                            short_name=short_name,
+                            registrar="kfintech",
+                            allotment_date=date.today(),
+                            status="allotting",
+                            registrar_company_code=cid,
+                            registrar_url="https://ipostatus.kfintech.com/",
+                            is_active=True,
+                        )
+                        db.add(ipo)
+                        added_count += 1
+
+                await db.commit()
+                logger.info(f"KFintech sync complete. {added_count} new IPOs added.")
+    except Exception as e:
+        logger.error(f"Error syncing KFintech IPOs: {e}")
+
+    # 3. Sync Bigshare
+    try:
+        bs_scraper = BigshareScraper()
+        bs_companies = await bs_scraper.get_active_companies()
+        if bs_companies:
+            async with AsyncSessionLocal() as db:
+                added_count = 0
+                for c in bs_companies:
+                    cid = c["id"]
+                    cname = c["name"]
+                    short_name = cname.split("-")[0].strip()
+
+                    res = await db.execute(
+                        select(IPO).where(
+                            IPO.registrar_company_code == cid,
+                            IPO.registrar == "bigshare",
+                        )
+                    )
+                    existing = res.scalar_one_or_none()
+
+                    if not existing:
+                        ipo = IPO(
+                            name=cname,
+                            short_name=short_name,
+                            registrar="bigshare",
+                            allotment_date=date.today(),
+                            status="allotting",
+                            registrar_company_code=cid,
+                            registrar_url="https://ipo.bigshareonline.com/ipo_status.html",
+                            is_active=True,
+                        )
+                        db.add(ipo)
+                        added_count += 1
+
+                await db.commit()
+                logger.info(f"Bigshare sync complete. {added_count} new IPOs added.")
+    except Exception as e:
+        logger.error(f"Error syncing Bigshare IPOs: {e}")
 
 
 async def archive_expired_ipos_job():

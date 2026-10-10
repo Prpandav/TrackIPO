@@ -3,11 +3,12 @@ Scraper registry — returns the correct scraper module per registrar
 """
 from app.scrapers.kfintech import KFintechScraper
 from app.scrapers.linkintime import LinkIntimeScraper
+from app.scrapers.bigshare import BigshareScraper
 
 _SCRAPERS = {
     "kfintech": KFintechScraper(),
     "linkintime": LinkIntimeScraper(),
-    # V2: add bigshare, cameo
+    "bigshare": BigshareScraper(),
 }
 
 

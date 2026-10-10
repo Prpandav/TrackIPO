@@ -127,8 +127,23 @@ class LinkIntimeScraper:
 
         try:
             root = ET.fromstring(xml_str)
-            table = root.find("Table")
-            if table is None:
+
+            # Check for error table Table1
+            table1 = root.find("Table1")
+            if table1 is not None:
+                err_msg = table1.findtext("Msg", "").strip()
+                if err_msg and "invalid" in err_msg.lower():
+                    return {
+                        "success": True,
+                        "status": "not_allotted",
+                        "lots": 0,
+                        "shares": 0,
+                        "method": "http_post",
+                        "error": None,
+                    }
+
+            tables = root.findall("Table")
+            if not tables:
                 return {
                     "success": True,
                     "status": "not_allotted",
@@ -138,15 +153,22 @@ class LinkIntimeScraper:
                     "error": None,
                 }
 
-            allot_text = table.findtext("ALLOT", "0").strip()
-            shares = int(allot_text) if allot_text.isdigit() else 0
+            total_shares = 0
+            applicant_name = None
+            for table in tables:
+                allot_text = table.findtext("ALLOT", "0").strip()
+                shares = int(allot_text) if allot_text.isdigit() else 0
+                total_shares += shares
+                if not applicant_name:
+                    applicant_name = table.findtext("NAME1", "").strip() or None
 
-            if shares > 0:
+            if total_shares > 0:
                 return {
                     "success": True,
                     "status": "allotted",
-                    "lots": 1,  # minimum 1 lot allotted
-                    "shares": shares,
+                    "lots": 1,
+                    "shares": total_shares,
+                    "applicant_name": applicant_name,
                     "method": "http_post",
                     "error": None,
                 }
@@ -156,6 +178,7 @@ class LinkIntimeScraper:
                     "status": "not_allotted",
                     "lots": 0,
                     "shares": 0,
+                    "applicant_name": applicant_name,
                     "method": "http_post",
                     "error": None,
                 }
