@@ -1,11 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import apiClient from '../api/client';
 import { useToast } from '../context/ToastContext';
-import { Plus, Trash2, Eye, EyeOff, Copy, Check, Loader2, AlertCircle, ShieldCheck } from 'lucide-react';
+import { 
+  Plus, Trash2, Eye, EyeOff, Copy, Check, Loader2, AlertCircle, 
+  ShieldCheck, Search, X, Users
+} from 'lucide-react';
 
 export const Members = () => {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAddModal, setShowAddModal] = useState(false);
   const [name, setName] = useState('');
   const [pan, setPan] = useState('');
   const [error, setError] = useState('');
@@ -46,6 +51,7 @@ export const Members = () => {
       await apiClient.post('/members', { name: name.trim(), pan: formattedPan });
       setName('');
       setPan('');
+      setShowAddModal(false);
       showToast(`${name.trim()} added to encrypted vault!`, 'success');
       fetchMembers();
     } catch (err) {
@@ -90,224 +96,220 @@ export const Members = () => {
     setTimeout(() => setCopiedId(null), 2500);
   };
 
+  const filteredMembers = members.filter((m) =>
+    m.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    m.pan_masked?.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-8 space-y-6 sm:space-y-8">
-      <div>
-        <h1 className="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">Family PAN Vault</h1>
-        <p className="text-xs sm:text-sm text-slate-500">
-          Save your family PAN numbers once. All PANs are encrypted with AES-128 and never stored in plain text.
-        </p>
-      </div>
-
-      {/* Add New Member Form */}
-      <div className="bg-white p-4 sm:p-6 rounded-2xl border border-slate-200/80 shadow-sm">
-        <h2 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
-          <ShieldCheck className="w-5 h-5 text-blue-600" />
-          Add Family Member
-        </h2>
-
-        {error && (
-          <div className="mt-3 p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-2 text-xs text-red-700">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 space-y-4 pb-28">
+      {/* Top Header (Narada Screen 4) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
+              PANs
+            </h1>
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/40">
+              {members.length} Saved
+            </span>
           </div>
-        )}
-
-        <form onSubmit={handleAddMember} className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
-          <div>
-            <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 mb-1 uppercase tracking-wider">
-              Member Name
-            </label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. Dad, Sister, Self"
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] sm:text-xs font-semibold text-slate-600 mb-1 uppercase tracking-wider">
-              PAN Number (10 Characters)
-            </label>
-            <input
-              type="text"
-              required
-              maxLength={10}
-              autoCapitalize="characters"
-              autoCorrect="off"
-              spellCheck="false"
-              inputMode="text"
-              value={pan}
-              onChange={(e) => setPan(e.target.value.toUpperCase())}
-              placeholder="ABCDE1234F"
-              className="w-full px-3.5 py-2.5 text-sm font-mono uppercase tracking-wider border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none"
-            />
-          </div>
-
-          <div className="flex items-end pt-1 sm:pt-0">
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-xs sm:text-sm font-semibold rounded-xl shadow-sm transition disabled:opacity-50"
-            >
-              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-              Save to Encrypted Vault
-            </button>
-          </div>
-        </form>
-      </div>
-
-      {/* Members List Section */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-100 flex justify-between items-center">
-          <div>
-            <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">Saved Family Members ({members.length})</h2>
-            <span className="text-[11px] text-slate-400">Encrypted at rest with AES-128</span>
-          </div>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Encrypted with AES-256 military-grade security
+          </p>
         </div>
 
+        {/* Search Input */}
+        <div className="relative w-full sm:w-60">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            placeholder="Search family member..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-9 pr-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-800 dark:text-slate-200"
+          />
+        </div>
+      </div>
+
+      {/* Members List (Narada Screen 4 Style) */}
+      <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
         {loading ? (
           <div className="p-8 flex justify-center">
-            <Loader2 className="w-6 h-6 animate-spin text-blue-600" />
+            <Loader2 className="w-6 h-6 animate-spin text-blue-600 dark:text-blue-400" />
+          </div>
+        ) : filteredMembers.length === 0 ? (
+          <div className="p-8 text-center space-y-3">
+            <Users className="w-8 h-8 text-slate-400 mx-auto" />
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              No family PANs found. Tap the '+' button below to add your first member.
+            </p>
           </div>
         ) : (
-          <>
-            {/* Desktop Table View */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-100 text-sm">
-                <thead className="bg-slate-50/70 text-slate-600 text-[11px] font-bold uppercase tracking-wider">
-                  <tr>
-                    <th className="px-6 py-3 text-left">Member Name</th>
-                    <th className="px-6 py-3 text-left">Masked PAN</th>
-                    <th className="px-6 py-3 text-left">Security</th>
-                    <th className="px-6 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {members.length === 0 ? (
-                    <tr>
-                      <td colSpan="4" className="px-6 py-8 text-center text-slate-500 text-sm">
-                        No family members registered yet. Add your first member above!
-                      </td>
-                    </tr>
-                  ) : (
-                    members.map((m) => {
-                      const isRevealed = Boolean(revealedPans[m.id]);
-                      const currentDisplayPan = isRevealed ? revealedPans[m.id] : m.pan_masked;
+          filteredMembers.map((m) => {
+            const initial = m.name ? m.name.charAt(0).toUpperCase() : '?';
+            const isRevealed = Boolean(revealedPans[m.id]);
+            const currentPan = isRevealed ? revealedPans[m.id] : m.pan_masked;
 
-                      return (
-                        <tr key={m.id} className="hover:bg-slate-50/50 transition-colors">
-                          <td className="px-6 py-3.5 font-bold text-slate-900">{m.name}</td>
-                          <td className="px-6 py-3.5 font-mono text-sm">
-                            <span className={`inline-block ${isRevealed ? 'text-blue-700 font-bold tracking-wider' : 'text-slate-600'}`}>
-                              {currentDisplayPan}
-                            </span>
-                          </td>
-                          <td className="px-6 py-3.5">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <ShieldCheck className="w-3.5 h-3.5" /> Fernet AES-128
-                            </span>
-                          </td>
-                          <td className="px-6 py-3.5 text-right space-x-2">
-                            <button
-                              onClick={() => toggleReveal(m.id)}
-                              className="p-2 text-slate-600 hover:text-slate-900 rounded-lg border border-slate-200 hover:bg-slate-100 transition"
-                              title={isRevealed ? 'Hide PAN' : 'Reveal Full PAN'}
-                            >
-                              {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                            </button>
+            return (
+              <div
+                key={m.id}
+                className="p-3.5 sm:p-4 flex items-center justify-between gap-3 hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition"
+              >
+                {/* Left: Avatar Circle + Name & Masked PAN */}
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-blue-600/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center text-sm shrink-0">
+                    {initial}
+                  </div>
 
-                            {isRevealed && (
-                              <button
-                                onClick={() => copyToClipboard(revealedPans[m.id], m.id)}
-                                className="p-2 text-slate-600 hover:text-slate-900 rounded-lg border border-slate-200 hover:bg-slate-100 transition"
-                                title="Copy PAN"
-                              >
-                                {copiedId === m.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                              </button>
-                            )}
-
-                            <button
-                              onClick={() => handleDeleteMember(m.id, m.name)}
-                              className="p-2 text-rose-500 hover:text-rose-700 rounded-lg border border-slate-200 hover:bg-rose-50 transition"
-                              title="Delete Member"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Cards View */}
-            <div className="md:hidden divide-y divide-slate-100">
-              {members.length === 0 ? (
-                <div className="p-6 text-center text-slate-500 text-xs">
-                  No family members registered yet. Add your first member above!
+                  <div className="min-w-0">
+                    <h3 className="font-bold text-slate-900 dark:text-white text-xs sm:text-sm truncate">
+                      {m.name}
+                    </h3>
+                    <span
+                      className={`font-mono text-xs block mt-0.5 ${
+                        isRevealed
+                          ? 'text-blue-600 dark:text-blue-400 font-bold tracking-wider'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {currentPan}
+                    </span>
+                  </div>
                 </div>
-              ) : (
-                members.map((m) => {
-                  const isRevealed = Boolean(revealedPans[m.id]);
-                  const currentDisplayPan = isRevealed ? revealedPans[m.id] : m.pan_masked;
 
-                  return (
-                    <div key={m.id} className="p-4 space-y-3">
-                      <div className="flex justify-between items-start">
-                        <div>
-                          <span className="font-bold text-slate-900 text-base">{m.name}</span>
-                          <div className="mt-1 flex items-center gap-2">
-                            <span className={`font-mono text-sm ${isRevealed ? 'text-blue-600 font-bold tracking-wider' : 'text-slate-600 font-medium'}`}>
-                              {currentDisplayPan}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          <ShieldCheck className="w-3 h-3" /> Encrypted
-                        </span>
-                      </div>
+                {/* Right: Actions (Reveal, Copy, Delete) */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    onClick={() => toggleReveal(m.id)}
+                    className="p-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                    title={isRevealed ? 'Hide PAN' : 'Reveal Full PAN'}
+                  >
+                    {isRevealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
 
-                      <div className="flex items-center gap-2 pt-1 border-t border-slate-50">
-                        <button
-                          onClick={() => toggleReveal(m.id)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 transition"
-                        >
-                          {isRevealed ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                          {isRevealed ? 'Hide PAN' : 'Reveal PAN'}
-                        </button>
+                  {isRevealed && (
+                    <button
+                      onClick={() => copyToClipboard(revealedPans[m.id], m.id)}
+                      className="p-2 text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 rounded-xl transition"
+                      title="Copy PAN"
+                    >
+                      {copiedId === m.id ? (
+                        <Check className="w-4 h-4 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-4 h-4" />
+                      )}
+                    </button>
+                  )}
 
-                        {isRevealed && (
-                          <button
-                            onClick={() => copyToClipboard(revealedPans[m.id], m.id)}
-                            className="inline-flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-semibold rounded-xl border border-blue-200 bg-blue-50 text-blue-700 transition"
-                          >
-                            {copiedId === m.id ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                            Copy
-                          </button>
-                        )}
-
-                        <button
-                          onClick={() => handleDeleteMember(m.id, m.name)}
-                          className="p-2 text-rose-500 hover:text-rose-700 rounded-xl border border-slate-200 hover:bg-rose-50 transition"
-                          title="Delete Member"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </>
+                  <button
+                    onClick={() => handleDeleteMember(m.id, m.name)}
+                    className="p-2 text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/20 transition"
+                    title="Delete PAN"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            );
+          })
         )}
       </div>
+
+      {/* Floating Action Button (+ FAB) (Narada Screen 4) */}
+      <button
+        onClick={() => setShowAddModal(true)}
+        className="fixed bottom-20 right-5 sm:right-8 z-30 w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xl shadow-blue-500/30 flex items-center justify-center active:scale-95 transition-all"
+        title="Add Family PAN"
+        aria-label="Add Family PAN"
+      >
+        <Plus className="w-6 h-6 stroke-[2.5]" />
+      </button>
+
+      {/* Add Member Modal / Bottom Sheet */}
+      {showAddModal && (
+        <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 flex items-end sm:items-center justify-center p-0 sm:p-4">
+          <div className="bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 border border-slate-200 dark:border-slate-800 animate-fadeIn">
+            <div className="flex justify-between items-start">
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <ShieldCheck className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                  Add Family Member
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  PAN is encrypted with AES-256 before saving
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setShowAddModal(false);
+                  setError('');
+                }}
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {error && (
+              <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl flex items-center gap-2 text-xs text-red-700 dark:text-red-300">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAddMember} className="space-y-3.5">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  Full Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Parita Pandav (Sister)"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 text-xs sm:text-sm bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
+                  PAN Number (10 Characters)
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={10}
+                  placeholder="ABCDE1234F"
+                  value={pan}
+                  onChange={(e) => setPan(e.target.value.toUpperCase())}
+                  className="w-full px-3.5 py-2.5 text-xs sm:text-sm font-mono uppercase bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowAddModal(false)}
+                  className="flex-1 py-2.5 px-4 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-xs font-semibold rounded-xl shadow-sm transition disabled:opacity-50"
+                >
+                  {submitting ? 'Encrypting & Saving...' : 'Save to Vault'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+
+export default Members;

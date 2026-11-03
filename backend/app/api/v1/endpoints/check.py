@@ -64,6 +64,77 @@ async def trigger_check(
     }
 
 
+@router.get("/ipos/{ipo_id}/results")
+async def get_ipo_results(
+    ipo_id: UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get all linked members and allotment results for an IPO."""
+    ipo_res = await db.execute(select(IPO).where(IPO.id == ipo_id))
+    ipo = ipo_res.scalar_one_or_none()
+    if not ipo:
+        raise HTTPException(status_code=404, detail="IPO not found")
+
+    # Get results for this IPO and user
+    results_query = await db.execute(
+        select(AllotmentResult, Member).join(
+            Member, AllotmentResult.member_id == Member.id
+        ).where(
+            AllotmentResult.ipo_id == ipo_id,
+            AllotmentResult.user_id == current_user.id,
+        )
+    )
+    rows = results_query.all()
+
+    allotted_count = 0
+    not_allotted_count = 0
+    pending_count = 0
+    total_shares = 0
+
+    results = []
+    for r in rows:
+        res = r.AllotmentResult
+        mem = r.Member
+        if res.status == "allotted":
+            allotted_count += 1
+            if res.shares_allotted:
+                total_shares += res.shares_allotted
+        elif res.status == "not_allotted":
+            not_allotted_count += 1
+        else:
+            pending_count += 1
+
+        results.append({
+            "result_id": str(res.id),
+            "member_id": str(mem.id),
+            "member_name": mem.name,
+            "pan_masked": "XXXXX" + mem.pan_last4,
+            "status": res.status,
+            "lots_allotted": res.lots_allotted,
+            "shares_allotted": res.shares_allotted,
+            "check_method": res.check_method,
+            "checked_at": res.checked_at.isoformat() if res.checked_at else None,
+        })
+
+    return {
+        "ipo": {
+            "id": str(ipo.id),
+            "name": ipo.name,
+            "short_name": ipo.short_name,
+            "registrar": ipo.registrar,
+            "status": ipo.status,
+            "allotment_date": str(ipo.allotment_date) if ipo.allotment_date else None,
+            "listing_date": str(ipo.listing_date) if ipo.listing_date else None,
+        },
+        "allotted_count": allotted_count,
+        "not_allotted_count": not_allotted_count,
+        "pending_count": pending_count,
+        "total_shares": total_shares,
+        "results": results,
+    }
+
+
 @router.get("/jobs/{job_id}/status")
 async def get_job_status(
     job_id: UUID,

@@ -15,6 +15,11 @@ class IpoResponse(BaseModel):
     listing_date: Optional[date] = None
     status: str
     registrar_url: Optional[str] = None
+    price_range: Optional[str] = None
+    gmp: Optional[str] = None
+    gmp_percent: Optional[str] = None
+    subscription: Optional[str] = None
+    rating: Optional[str] = None
     user_linked_members: List[Union[UUID, str]] = []
 
 

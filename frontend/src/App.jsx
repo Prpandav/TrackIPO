@@ -1,7 +1,8 @@
 import React from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ToastProvider } from './context/ToastContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { Navbar } from './components/Navbar';
 import { BottomNav } from './components/BottomNav';
@@ -15,15 +16,34 @@ import { Ipos } from './pages/Ipos';
 import { History } from './pages/History';
 import { Settings } from './pages/Settings';
 import { Admin } from './pages/Admin';
+import { IpoStatus } from './pages/IpoStatus';
 
 function AppLayout({ children }) {
+  const location = useLocation();
+  const isDetailRoute = location.pathname.includes('/status');
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col">
-      <Navbar />
-      <main className="flex-1 pb-24 md:pb-16">{children}</main>
-      <BottomNav />
+    <div className="min-h-screen bg-slate-50 dark:bg-[#080B11] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+      {/* Hide global navbar on mobile detail screen for native back-bar view */}
+      <div className={isDetailRoute ? 'hidden md:block' : ''}>
+        <Navbar />
+      </div>
+      <main className={`flex-1 ${isDetailRoute ? 'pb-20 md:pb-16' : 'pb-24 md:pb-16'}`}>{children}</main>
+      {!isDetailRoute && <BottomNav />}
     </div>
   );
+}
+
+function HomeResponsive() {
+  const [isMobile, setIsMobile] = React.useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
+
+  React.useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  return isMobile ? <Ipos /> : <Dashboard />;
 }
 
 function AppRoutes() {
@@ -31,8 +51,8 @@ function AppRoutes() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
+      <div className="min-h-screen bg-slate-50 dark:bg-[#080B11] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
       </div>
     );
   }
@@ -46,13 +66,13 @@ function AppRoutes() {
       <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
       <Route path="/register" element={user ? <Navigate to="/" replace /> : <Register />} />
 
-      {/* Root Route: Dashboard if logged in, Landing Page if visitor */}
+      {/* Root Route: Responsive Home (IPOs on mobile, Dashboard on desktop) */}
       <Route
         path="/"
         element={
           user ? (
             <AppLayout>
-              <Dashboard />
+              <HomeResponsive />
             </AppLayout>
           ) : (
             <LandingPage />
@@ -75,6 +95,16 @@ function AppRoutes() {
                 <ProtectedRoute>
                   <AppLayout>
                     <Ipos />
+                  </AppLayout>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/ipos/:id/status"
+              element={
+                <ProtectedRoute>
+                  <AppLayout>
+                    <IpoStatus />
                   </AppLayout>
                 </ProtectedRoute>
               }
@@ -120,11 +150,13 @@ function AppRoutes() {
 export function App() {
   return (
     <BrowserRouter>
-      <AuthProvider>
-        <ToastProvider>
-          <AppRoutes />
-        </ToastProvider>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <ToastProvider>
+            <AppRoutes />
+          </ToastProvider>
+        </AuthProvider>
+      </ThemeProvider>
     </BrowserRouter>
   );
 }

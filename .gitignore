@@ -87,3 +87,6 @@ logs/
 *.log
 tmp/
 temp/
+
+.vercel
+.env*

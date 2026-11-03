@@ -5,12 +5,13 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from datetime import date, timedelta
-from sqlalchemy import select, and_, or_
+from sqlalchemy import select, and_, or_, delete
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.db.models import IPO, PanIpoLink, Member, AllotmentResult, User
 from app.schemas.ipos import IpoResponse, LinkMembersRequest
+from app.scrapers.gmp import gmp_scraper
 
 router = APIRouter()
 
@@ -52,22 +53,31 @@ async def list_ipos(
         key = str(row.ipo_id)
         linked_map.setdefault(key, []).append(str(row.member_id))
 
-    return [
-        IpoResponse(
-            id=str(ipo.id),
-            name=ipo.name,
-            short_name=ipo.short_name,
-            registrar=ipo.registrar,
-            open_date=ipo.open_date,
-            close_date=ipo.close_date,
-            allotment_date=ipo.allotment_date,
-            listing_date=ipo.listing_date,
-            status=ipo.status,
-            registrar_url=ipo.registrar_url,
-            user_linked_members=linked_map.get(str(ipo.id), []),
+    response_list = []
+    for ipo in ipos:
+        gmp_info = await gmp_scraper.get_gmp_for_ipo(ipo.short_name, ipo.name)
+        response_list.append(
+            IpoResponse(
+                id=str(ipo.id),
+                name=ipo.name,
+                short_name=ipo.short_name,
+                registrar=ipo.registrar,
+                open_date=ipo.open_date,
+                close_date=ipo.close_date,
+                allotment_date=ipo.allotment_date,
+                listing_date=ipo.listing_date,
+                status=ipo.status,
+                registrar_url=ipo.registrar_url,
+                price_range=gmp_info.get("price_range"),
+                gmp=gmp_info.get("gmp"),
+                gmp_percent=gmp_info.get("gmp_percent"),
+                subscription=gmp_info.get("subscription"),
+                rating=gmp_info.get("rating"),
+                user_linked_members=linked_map.get(str(ipo.id), []),
+            )
         )
-        for ipo in ipos
-    ]
+
+    return response_list
 
 
 @router.post("/{ipo_id}/link", status_code=200)
@@ -94,12 +104,25 @@ async def link_members(
 
     # Get already linked
     existing_result = await db.execute(
-        select(PanIpoLink.member_id).where(
+        select(PanIpoLink).where(
             PanIpoLink.ipo_id == ipo_id,
             PanIpoLink.user_id == current_user.id,
         )
     )
-    existing_ids = {row[0] for row in existing_result.all()}
+    existing_links = existing_result.scalars().all()
+    existing_ids = {link.member_id for link in existing_links}
+
+    # Unlink members that were deselected (in existing_ids but not in valid_ids)
+    unlinked_count = 0
+    for link in existing_links:
+        if link.member_id not in valid_ids:
+            await db.execute(
+                delete(AllotmentResult).where(
+                    AllotmentResult.pan_ipo_link_id == link.id
+                )
+            )
+            await db.delete(link)
+            unlinked_count += 1
 
     linked_count = 0
     already_count = 0
@@ -123,7 +146,7 @@ async def link_members(
         linked_count += 1
 
     await db.commit()
-    return {"linked": linked_count, "already_linked": already_count}
+    return {"linked": linked_count, "unlinked": unlinked_count, "total": len(valid_ids)}
 
 
 @router.delete("/{ipo_id}/link/{member_id}", status_code=204)

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#020617"/>
+    </linearGradient>
+    <linearGradient id="primary" x1="64" y1="64" x2="448" y2="448" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#06B6D4"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="200" y1="120" x2="312" y2="390" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="40%" stop-color="#EF4444"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="128" fill="url(#bg)"/>
+  <rect x="16" y="16" width="480" height="480" rx="112" stroke="url(#primary)" stroke-width="8" stroke-opacity="0.4"/>
+  <path d="M256 80C256 80 180 180 180 260C180 320 215 360 256 360C297 360 332 320 332 260C332 180 256 80 256 80Z" fill="url(#flame)"/>
+  <path d="M256 160C256 160 210 220 210 270C210 305 230 330 256 330C282 330 302 305 302 270C302 220 256 160 256 160Z" fill="#FFFFFF" fill-opacity="0.9"/>
+  <circle cx="256" cy="410" r="16" fill="#38BDF8"/>
+  <circle cx="210" cy="425" r="10" fill="#818CF8"/>
+  <circle cx="302" cy="425" r="10" fill="#818CF8"/>
+</svg>

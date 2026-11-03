@@ -66,7 +66,7 @@ export const GoogleLoginButton = ({ text = 'Sign in with Google' }) => {
     <button
       type="button"
       onClick={handleFallbackClick}
-      className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold shadow-sm transition hover:border-slate-400"
+      className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold shadow-sm transition hover:border-slate-400 dark:hover:border-slate-600"
     >
       <svg className="w-4 h-4" viewBox="0 0 24 24">
         <path
