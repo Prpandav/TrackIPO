@@ -23,9 +23,10 @@ def normalize_company_name(name: str) -> str:
     if not name:
         return ""
     clean = name.lower()
-    clean = re.sub(r'\(sme\)', '', clean)
+    clean = re.sub(r'\[email\s*protected\]', '', clean)
+    clean = re.sub(r'\(.*?\)', '', clean)
     clean = re.sub(
-        r'\b(limited|ltd|pvt|private|india|technologies|tech|solutions|enterprises|infra|industries|services|ipo|bse|nse)\b',
+        r'\b(limited|ltd|pvt|private|india|technologies|tech|solutions|enterprises|infra|industries|services|ipo|bse|nse|sme)\b',
         '',
         clean,
     )
@@ -116,78 +117,61 @@ class GmpScraper:
             logger.info("Live GMP fetch unavailable (%s)", e)
             return None
 
+    def _clean_cell(self, raw: str) -> str:
+        """Strip HTML tags, decode double-escaped entities, and remove all emojis."""
+        s = html.unescape(html.unescape(raw or ""))
+        s = re.sub(r'&#?8377;?', '₹', s)
+        s = re.sub(r'<[^>]+>', '', s)
+        s = re.sub(r'\[email\s*protected\]', '', s)
+        s = re.sub(r'[\U00010000-\U0010ffff]', '', s)
+        s = re.sub(r'&#128293;?', '', s)
+        return re.sub(r'\s+', ' ', s).strip()
+
     def _parse_investorgain_table(self, html_content: str) -> Dict[str, Dict[str, Any]]:
-        """Parse HTML table rows into structured GMP records using content-aware detection."""
+        """Parse HTML table rows into structured GMP records using clean column mapping."""
         results = {}
         row_matches = re.findall(r'<tr[^>]*>(.*?)</tr>', html_content, re.DOTALL)
         for row in row_matches:
             cols = re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL)
-            if len(cols) >= 3:
-                # Strip HTML tags, decode entities, and strip any emoji symbols
-                clean_cols = []
-                for c in cols:
-                    text_val = html.unescape(re.sub(r'<[^>]+>', '', c))
-                    # Remove all emojis
-                    text_val = re.sub(r'[\U00010000-\U0010ffff]', '', text_val).strip()
-                    clean_cols.append(text_val)
-
-                raw_name = clean_cols[0]
-                if not raw_name:
+            if len(cols) >= 5:
+                raw_name = self._clean_cell(cols[0])
+                norm = normalize_company_name(raw_name)
+                if not norm:
                     continue
 
+                # Col 1: GMP (e.g. '₹11 (6.79%)5.50 ↓ / 15 ↑' or '₹-- (0.00%)')
+                gmp_raw = self._clean_cell(cols[1])
                 gmp_val = "0.0"
                 percent_val = "0.0%"
-                price_clean = "Book Building"
+                if gmp_raw and '--' not in gmp_raw:
+                    val_m = re.search(r'₹?\s*([0-9]+(?:\.[0-9]+)?)', gmp_raw)
+                    if val_m:
+                        gmp_val = val_m.group(1)
+                    pct_m = re.search(r'\(([^)]+)\)', gmp_raw)
+                    if pct_m:
+                        percent_val = pct_m.group(1).strip()
+
+                # Col 3: Subscription (e.g. '5.09x' or '25.8x')
+                sub_raw = self._clean_cell(cols[3])
                 sub_val = "--"
+                if sub_raw and sub_raw != '--':
+                    sub_val = sub_raw if 'x' in sub_raw.lower() else (f"{sub_raw}x" if re.match(r'^[0-9.]+$', sub_raw) else sub_raw)
 
-                # Content-aware scan across all data columns
-                for c in clean_cols[1:]:
-                    if not c:
-                        continue
+                # Col 4: IPO Price Band (e.g. '162' or '153 to 162')
+                price_raw = self._clean_cell(cols[4])
+                price_clean = "Book Building"
+                if price_raw and price_raw != '--':
+                    p_val = price_raw.replace(' to ', ' - ').replace(' To ', ' - ')
+                    price_clean = p_val if p_val.startswith('₹') else f"₹{p_val}"
 
-                    # Check for GMP & percentage (e.g. "₹11.5 (7.10%)" or "11.5 (7%)")
-                    if ('%' in c or '(' in c) and gmp_val == "0.0":
-                        m_gmp = re.search(r'([0-9]+(?:\.[0-9]+)?)', c)
-                        if m_gmp:
-                            gmp_val = m_gmp.group(1)
-                        m_pct = re.search(r'\(([^)]+)\)', c)
-                        if m_pct:
-                            percent_val = m_pct.group(1)
-                        elif '%' in c:
-                            m_pct_alt = re.search(r'([0-9.]+\s*%)', c)
-                            if m_pct_alt:
-                                percent_val = m_pct_alt.group(1)
-                        continue
-
-                    # Check for subscription (e.g. "162.45x" or column with "x")
-                    if 'x' in c.lower() and sub_val == "--":
-                        sub_val = c
-                        continue
-
-                    # Check for price range (e.g. "₹153 to ₹162" or "₹153 - ₹162" or "₹80")
-                    if price_clean == "Book Building" and not ('%' in c):
-                        if (re.search(r'[0-9]', c) and any(k in c.lower() for k in ['to', '-', '₹'])) or re.match(r'^[₹\s]*[0-9.]+$', c):
-                            price_clean = c.replace(' to ', ' - ').replace(' To ', ' - ').strip()
-                            continue
-
-                # Fallback for subscription if not found with 'x'
-                if sub_val == "--" and len(clean_cols) >= 5:
-                    for c in clean_cols[3:]:
-                        numeric = re.match(r'^([0-9]+(?:\.[0-9]+)?)$', c.strip())
-                        if numeric and float(numeric.group(1)) > 0:
-                            sub_val = f"{numeric.group(1)}x"
-                            break
-
-                norm = normalize_company_name(raw_name)
-                if norm:
-                    results[norm] = {
-                        "name": raw_name,
-                        "price_range": price_clean,
-                        "gmp": gmp_val,
-                        "gmp_percent": percent_val,
-                        "subscription": sub_val,
-                        "rating": "Bullish" if float(gmp_val or 0) > 0 else "Neutral",
-                    }
+                results[norm] = {
+                    "name": raw_name,
+                    "price_range": price_clean,
+                    "gmp": gmp_val,
+                    "gmp_percent": percent_val,
+                    "subscription": sub_val,
+                    "rating": "Bullish" if float(gmp_val or 0) > 0 else "Neutral",
+                }
         return results
 
 

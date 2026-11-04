@@ -40,27 +40,27 @@ export const Register = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#080B11] py-12 px-4 sm:px-6 lg:px-8 transition-colors relative">
+    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0E131C] py-12 px-4 sm:px-6 lg:px-8 transition-colors relative">
       {/* Top Floating Theme Toggle */}
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
         <button
           onClick={toggleTheme}
-          className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-slate-800 transition shadow-sm"
+          className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
           title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
           aria-label="Toggle theme"
         >
-          {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+          {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-slate-600" />}
         </button>
       </div>
 
-      <div className="max-w-md w-full space-y-6 bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-2xl shadow-sm border border-slate-200 dark:border-slate-800 transition-colors">
+      <div className="max-w-md w-full space-y-6 bg-white dark:bg-[#151C28] p-6 sm:p-8 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 transition-colors">
         <div className="text-center">
           <Link to="/" className="inline-block">
             <h1 className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-400 dark:to-indigo-400 bg-clip-text text-transparent">
               TrackIPO
             </h1>
           </Link>
-          <h2 className="mt-2 text-xl font-semibold text-slate-800 dark:text-white">
+          <h2 className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
             Create your account
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
@@ -80,10 +80,10 @@ export const Register = () => {
           <GoogleLoginButton text="Sign up with Google" />
           <div className="relative my-5">
             <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+              <div className="w-full border-t border-slate-100 dark:border-slate-800/60" />
             </div>
             <div className="relative flex justify-center text-xs">
-              <span className="bg-white dark:bg-slate-900 px-2 text-slate-400 dark:text-slate-500 uppercase tracking-wider font-medium text-[11px]">
+              <span className="bg-white dark:bg-[#151C28] px-2 text-slate-400 dark:text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
                 Or with email
               </span>
             </div>
@@ -103,7 +103,7 @@ export const Register = () => {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0E131C] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
               />
             </div>
           </div>
@@ -120,7 +120,7 @@ export const Register = () => {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0E131C] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
               />
             </div>
           </div>
@@ -137,7 +137,7 @@ export const Register = () => {
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
+                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0E131C] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
               />
             </div>
           </div>

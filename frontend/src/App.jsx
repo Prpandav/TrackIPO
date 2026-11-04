@@ -23,9 +23,9 @@ function AppLayout({ children }) {
   const isDetailRoute = location.pathname.includes('/status');
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-[#080B11] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
-      {/* Hide global navbar on mobile detail screen for native back-bar view */}
-      <div className={isDetailRoute ? 'hidden md:block' : ''}>
+    <div className="min-h-screen bg-slate-50 dark:bg-[#0E131C] text-slate-900 dark:text-slate-100 flex flex-col transition-colors">
+      {/* On desktop, show top global navbar. On mobile, each screen has its own native app bar */}
+      <div className="hidden md:block">
         <Navbar />
       </div>
       <main className={`flex-1 ${isDetailRoute ? 'pb-20 md:pb-16' : 'pb-24 md:pb-16'}`}>{children}</main>
@@ -51,7 +51,7 @@ function AppRoutes() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-[#080B11] flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 dark:bg-[#0E131C] flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
       </div>
     );

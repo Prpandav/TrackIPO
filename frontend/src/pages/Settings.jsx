@@ -79,34 +79,82 @@ export const Settings = () => {
         </p>
       </div>
 
-      {/* Big Logged-in Account Card (Narada Screen 3 Card) */}
-      <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200/90 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+      {/* Big Logged-in Account Card (Narada Screen 3 Card - Borderless) */}
+      <div className="bg-white dark:bg-[#151C28] rounded-2xl p-5 sm:p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none space-y-4 sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60">
         <div>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
+          <span className="text-xs text-slate-400 dark:text-slate-500 font-medium">
             You're logged in with
           </span>
-          <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white truncate mt-0.5">
+          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white truncate mt-0.5">
             {user?.email || 'Authenticated User'}
           </h2>
           {user?.is_admin && (
-            <span className="inline-block mt-1 text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
-              Administrator
+            <span className="inline-flex items-center gap-1.5 mt-1.5 text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full bg-purple-500/10 text-purple-600 dark:text-purple-400">
+              <Shield className="w-3 h-3" />
+              Administrator Access
             </span>
           )}
         </div>
 
-        {/* 1-Tap Logout Button (Narada Screen 3 Style) */}
-        <button
-          onClick={handleLogout}
-          className="w-full py-2.5 px-4 bg-blue-100 hover:bg-blue-200 dark:bg-blue-500/20 dark:hover:bg-blue-500/30 text-blue-700 dark:text-blue-300 text-xs sm:text-sm font-bold rounded-xl transition flex items-center justify-center gap-2"
-        >
-          <LogOut className="w-4 h-4" />
-          Logout
-        </button>
+        {/* Action Buttons: Dual Button Row for Admins (Admin Console + Logout) */}
+        {user?.is_admin ? (
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              onClick={() => navigate('/admin')}
+              className="py-3 px-4 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white text-xs sm:text-sm font-bold rounded-full transition flex items-center justify-center gap-2 shadow-md shadow-purple-500/20 active:scale-[0.98]"
+            >
+              <Shield className="w-4 h-4" />
+              Admin Panel
+            </button>
+            <button
+              onClick={handleLogout}
+              className="py-3 px-4 bg-[#8BB8F8] hover:bg-[#7aa7e7] text-[#0A1628] text-xs sm:text-sm font-black rounded-full transition flex items-center justify-center gap-2 active:scale-[0.98]"
+            >
+              <LogOut className="w-4 h-4" />
+              Logout
+            </button>
+          </div>
+        ) : (
+          <button
+            onClick={handleLogout}
+            className="w-full py-3 px-4 bg-[#8BB8F8] hover:bg-[#7aa7e7] text-[#0A1628] text-xs sm:text-sm font-black rounded-full transition flex items-center justify-center gap-2 active:scale-[0.98]"
+          >
+            <LogOut className="w-4 h-4" />
+            Logout
+          </button>
+        )}
       </div>
 
-      {/* Menu Options List (Narada Screen 3 Menu) */}
-      <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-sm divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+      {/* Menu Options List (Narada Screen 3 Menu - Borderless Linear) */}
+      <div className="bg-white dark:bg-[#151C28] rounded-2xl shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none divide-y divide-slate-100 dark:divide-slate-800/50 overflow-hidden sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60">
+        {/* Admin Link if User is Admin (Prominent Mobile Access) */}
+        {user?.is_admin && (
+          <button
+            onClick={() => navigate('/admin')}
+            className="w-full p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition text-left group"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-purple-500/10 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+                <Shield className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                    Admin Operations Portal
+                  </h3>
+                  <span className="text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                    Live
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                  Manage master IPO directory and trigger global sweeps
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-purple-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+        )}
+
         {/* Tier Status (Our 100% Free Advantage over Narada Pro!) */}
         <div className="p-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -169,29 +217,6 @@ export const Settings = () => {
           </div>
         </div>
 
-        {/* Admin Link if User is Admin */}
-        {user?.is_admin && (
-          <Link
-            to="/admin"
-            className="p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition group"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                  Admin Operations Panel
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Manage master IPO directory and trigger global sweeps
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 transition-colors" />
-          </Link>
-        )}
-
         {/* Email Digest Alerts */}
         <div className="p-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -218,33 +243,10 @@ export const Settings = () => {
             <div className="w-11 h-6 bg-slate-200 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
           </label>
         </div>
-
-        {/* Admin Link if admin */}
-        {user?.is_admin && (
-          <button
-            onClick={() => navigate('/admin')}
-            className="w-full p-4 flex items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition text-left"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-                <Shield className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
-                  Admin Dashboard
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Manage active IPOs, registrar syncs & system logs
-                </p>
-              </div>
-            </div>
-            <ChevronRight className="w-4 h-4 text-slate-400" />
-          </button>
-        )}
       </div>
 
       {/* Danger Zone (Account Deletion) */}
-      <div className="bg-red-50/50 dark:bg-red-950/20 rounded-2xl border border-red-200 dark:border-red-900/40 p-4 sm:p-5 space-y-3">
+      <div className="bg-red-50/50 dark:bg-red-950/20 rounded-2xl p-4 sm:p-5 space-y-3 sm:border sm:border-red-200 sm:dark:border-red-900/40">
         <h3 className="text-xs sm:text-sm font-bold text-red-900 dark:text-red-300 flex items-center gap-2">
           <ShieldAlert className="w-4 h-4 text-red-600" />
           Delete Account
