@@ -1,12 +1,14 @@
 {
+  "id": "/",
   "name": "TrackIPO - Family IPO Allotment Tracker",
   "short_name": "TrackIPO",
   "description": "Instant 1-click IPO allotment verification across Link Intime, KFintech, and Bigshare for Indian retail investors.",
-  "start_url": "/",
+  "start_url": "/?source=pwa",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "background_color": "#080B11",
-  "theme_color": "#2563EB",
+  "background_color": "#090e17",
+  "theme_color": "#2563eb",
   "icons": [
     {
       "src": "/icon.svg",

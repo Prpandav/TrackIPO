@@ -37,6 +37,16 @@ async def register(request: Request, body: RegisterRequest, db: AsyncSession = D
     return user
 
 
+def _issue_token_response(user: User) -> dict:
+    """Create a JWT access token response using configured expiry."""
+    token = create_access_token(str(user.id), is_admin=user.is_admin)
+    return {
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_in": settings.JWT_EXPIRE_HOURS * 3600,
+    }
+
+
 @router.post("/login", response_model=TokenResponse)
 @limiter.limit("5/minute")
 async def login(request: Request, body: LoginRequest, db: AsyncSession = Depends(get_db)):
@@ -53,8 +63,7 @@ async def login(request: Request, body: LoginRequest, db: AsyncSession = Depends
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is deactivated")
 
-    token = create_access_token(str(user.id), is_admin=user.is_admin)
-    return {"access_token": token, "token_type": "bearer", "expires_in": 86400}
+    return _issue_token_response(user)
 
 
 @router.post("/google", response_model=TokenResponse)
@@ -107,8 +116,14 @@ async def google_auth(request: Request, body: GoogleAuthRequest, db: AsyncSessio
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Account is deactivated")
 
-    jwt_token = create_access_token(str(user.id), is_admin=user.is_admin)
-    return {"access_token": jwt_token, "token_type": "bearer", "expires_in": 86400}
+    return _issue_token_response(user)
+
+
+@router.post("/refresh", response_model=TokenResponse)
+@limiter.limit("30/minute")
+async def refresh_token(request: Request, current_user: User = Depends(get_current_user)):
+    """Renew an active JWT token for sliding persistent sessions (e.g. installed PWA)."""
+    return _issue_token_response(current_user)
 
 
 @router.get("/me", response_model=UserResponse)

@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     FERNET_KEY: str
     JWT_SECRET_KEY: str
     JWT_ALGORITHM: str = "HS256"
-    JWT_EXPIRE_HOURS: int = 24
+    JWT_EXPIRE_HOURS: int = 720  # 30 days for persistent mobile/PWA sessions
 
     # App
     ENVIRONMENT: str = "development"

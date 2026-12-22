@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 
@@ -9,8 +9,17 @@ export const GoogleLoginButton = ({ text = 'Continue with Google', className = '
   const { loginWithGoogle } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+
+  const getTarget = () => {
+    const from = location.state?.from;
+    if (!from?.pathname || ['/login', '/register', '/landing'].includes(from.pathname)) {
+      return '/';
+    }
+    return `${from.pathname}${from.search || ''}`;
+  };
 
   const handleCredentialResponse = async (response) => {
     try {
@@ -20,20 +29,20 @@ export const GoogleLoginButton = ({ text = 'Continue with Google', className = '
       }
       await loginWithGoogle(response.credential);
       showToast('Successfully signed in with Google!', 'success');
-      navigate('/');
+      navigate(getTarget(), { replace: true });
     } catch (err) {
       showToast(err.response?.data?.detail || 'Google sign-in failed', 'error');
     }
   };
 
   useEffect(() => {
-    if (!clientId) return;
+    if (!clientId) return undefined;
 
     let checkInterval = null;
     let attempts = 0;
 
     const tryRender = () => {
-      attempts++;
+      attempts += 1;
       if (window.google?.accounts?.id && googleBtnRef.current) {
         try {
           window.google.accounts.id.initialize({
@@ -41,7 +50,6 @@ export const GoogleLoginButton = ({ text = 'Continue with Google', className = '
             callback: handleCredentialResponse,
           });
 
-          // Render into button container
           googleBtnRef.current.innerHTML = '';
           window.google.accounts.id.renderButton(googleBtnRef.current, {
             theme: 'outline',
@@ -51,7 +59,6 @@ export const GoogleLoginButton = ({ text = 'Continue with Google', className = '
             shape: 'rectangular',
           });
 
-          // Check if Google successfully injected its iframe
           setTimeout(() => {
             if (googleBtnRef.current && googleBtnRef.current.children.length > 0) {
               setIsRendered(true);
@@ -106,20 +113,18 @@ export const GoogleLoginButton = ({ text = 'Continue with Google', className = '
 
   return (
     <div className={`w-full relative flex items-center justify-center min-h-[44px] ${className}`}>
-      {/* Official Google rendered iframe container */}
       <div
         ref={googleBtnRef}
         className={`w-full flex justify-center ${isRendered ? 'block' : 'hidden'}`}
       />
 
-      {/* Guaranteed visible polished button (visible immediately while loading or if blocked by adblockers) */}
       {!isRendered && (
         <button
           type="button"
           onClick={handleCustomClick}
-          className="w-full flex items-center justify-center gap-3 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#151C28] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-white text-xs sm:text-sm font-bold shadow-sm transition active:scale-[0.98]"
+          className="w-full h-11 flex items-center justify-center gap-3 px-4 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-surface-subtle-dark hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-100 text-sm font-semibold shadow-sm transition active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
         >
-          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+          <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
             <path
               fill="#4285F4"
               d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"

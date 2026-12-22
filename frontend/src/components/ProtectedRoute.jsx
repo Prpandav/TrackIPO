@@ -1,21 +1,18 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Loader2 } from 'lucide-react';
+import { PageLoader } from './ui/Skeleton';
 
 export const ProtectedRoute = ({ children, requireAdmin = false }) => {
   const { user, loading } = useAuth();
+  const location = useLocation();
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[60vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600" />
-      </div>
-    );
+    return <PageLoader label="Checking session..." />;
   }
 
   if (!user) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   if (requireAdmin && !user.is_admin) {
@@ -24,3 +21,5 @@ export const ProtectedRoute = ({ children, requireAdmin = false }) => {
 
   return children;
 };
+
+export default ProtectedRoute;
