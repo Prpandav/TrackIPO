@@ -1,8 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Download,
+  ChevronLeft,
+  ChevronRight,
+  User,
+  Inbox,
+  Loader2,
+} from 'lucide-react';
 import apiClient from '../api/client';
 import { StatusBadge } from '../components/StatusBadge';
-import { Download, Filter, Loader2, ChevronLeft, ChevronRight, FileSpreadsheet, Calendar, User, Hash } from 'lucide-react';
 import { useToast } from '../context/ToastContext';
+import {
+  PageHeader,
+  Card,
+  Tabs,
+  Button,
+  Badge,
+  EmptyState,
+  Skeleton,
+} from '../components/ui';
+import { formatAllotmentQty } from '../utils/format';
+
+const STATUS_FILTERS = [
+  { id: '', label: 'All' },
+  { id: 'allotted', label: 'Allotted' },
+  { id: 'not_allotted', label: 'Missed' },
+  { id: 'manual_required', label: 'Manual' },
+  { id: 'pending', label: 'Pending' },
+];
 
 export const History = () => {
   const [data, setData] = useState({ results: [], total: 0, page: 1, per_page: 20 });
@@ -12,7 +37,7 @@ export const History = () => {
   const [downloading, setDownloading] = useState(false);
   const { showToast } = useToast();
 
-  const fetchHistory = async () => {
+  const fetchHistory = useCallback(async () => {
     setLoading(true);
     try {
       const params = { page, per_page: 20 };
@@ -25,11 +50,11 @@ export const History = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, statusFilter, showToast]);
 
   useEffect(() => {
     fetchHistory();
-  }, [page, statusFilter]);
+  }, [fetchHistory]);
 
   const handleExportCSV = async () => {
     setDownloading(true);
@@ -42,6 +67,7 @@ export const History = () => {
       document.body.appendChild(link);
       link.click();
       link.remove();
+      window.URL.revokeObjectURL(url);
       showToast('Allotment history CSV exported', 'success');
     } catch (err) {
       showToast(err.response?.data?.detail || 'Failed to export CSV', 'error');
@@ -53,170 +79,208 @@ export const History = () => {
   const totalPages = Math.ceil(data.total / data.per_page) || 1;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 pb-28 md:pb-12">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight">Historical Records</h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Permanent audit trail of all previous allotment outcomes across family PANs</p>
-        </div>
-
-        <div className="flex items-center gap-2.5 w-full sm:w-auto">
-          <div className="flex-1 sm:flex-initial">
-            <select
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setPage(1);
-              }}
-              className="w-full text-xs font-medium bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-700 dark:text-slate-300 outline-none focus:ring-2 focus:ring-blue-500 shadow-sm dark:[color-scheme:dark]"
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 sm:py-8 space-y-4">
+      <PageHeader
+        title="History"
+        subtitle={`${data.total} recorded ${data.total === 1 ? 'outcome' : 'outcomes'}`}
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleExportCSV}
+              disabled={downloading}
+              className="sm:hidden h-10 px-3.5 rounded-full border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-surface-dark text-slate-700 dark:text-slate-200 shadow-sm text-xs font-bold inline-flex items-center gap-1.5 active:scale-95 transition-all disabled:opacity-50"
+              aria-label="Export CSV"
             >
-              <option value="" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">All Statuses</option>
-              <option value="allotted" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">Allotted Only</option>
-              <option value="not_allotted" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">Not Allotted Only</option>
-              <option value="manual_required" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">Manual Required</option>
-              <option value="pending" className="bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">Pending</option>
-            </select>
-          </div>
+              {downloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+              <span>CSV</span>
+            </button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleExportCSV}
+              loading={downloading}
+              className="hidden sm:inline-flex"
+            >
+              {!downloading && <Download className="w-3.5 h-3.5" />}
+              <span>Export CSV</span>
+            </Button>
+          </>
+        }
+      />
 
-          <button
-            onClick={handleExportCSV}
-            disabled={downloading}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-800 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 shadow-sm transition disabled:opacity-50 whitespace-nowrap"
-          >
-            {downloading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
-            Export CSV
-          </button>
-        </div>
-      </div>
+      {/* Thumb-friendly Horizontal Filter Chips */}
+      <Tabs
+        items={STATUS_FILTERS}
+        value={statusFilter}
+        onChange={(next) => {
+          setStatusFilter(next);
+          setPage(1);
+        }}
+        variant="pills"
+      />
 
-      {/* History Records Container */}
-      <div className="bg-white dark:bg-slate-900/90 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+      <Card padding="none" className="overflow-hidden rounded-[22px] sm:rounded-2xl">
         {loading ? (
-          <div className="p-12 flex justify-center">
-            <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
+          <div className="p-4 sm:p-6 space-y-3">
+            {[1, 2, 3, 4].map((i) => (
+              <Skeleton key={i} className="h-20 md:h-12 rounded-2xl md:rounded-xl" />
+            ))}
           </div>
+        ) : data.results.length === 0 ? (
+          <EmptyState
+            icon={Inbox}
+            title="No matching records"
+            description={
+              statusFilter
+                ? 'Try switching to All to see past checks.'
+                : 'Completed allotment checks appear here automatically.'
+            }
+            action={
+              statusFilter ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setStatusFilter('');
+                    setPage(1);
+                  }}
+                >
+                  Show all statuses
+                </Button>
+              ) : null
+            }
+          />
         ) : (
           <>
-            {/* Mobile Card View (< md) */}
-            <div className="block md:hidden divide-y divide-slate-100 dark:divide-slate-800">
-              {data.results.length === 0 ? (
-                <div className="p-8 text-center text-slate-500 dark:text-slate-400 text-sm">
-                  No matching records found.
-                </div>
-              ) : (
-                data.results.map((r) => (
-                  <div key={r.result_id} className="p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="font-semibold text-slate-900 dark:text-white text-sm leading-tight">{r.ipo_name}</div>
-                      <StatusBadge status={r.status} />
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-xs text-slate-600 dark:text-slate-400 pt-1">
-                      <div className="flex items-center gap-1.5">
-                        <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        <span className="font-medium text-slate-800 dark:text-slate-200 truncate">{r.member_name}</span>
-                      </div>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <span className="font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded text-[11px] font-medium border border-slate-200 dark:border-slate-700">
-                          {r.pan_masked}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 border-t border-slate-50 dark:border-slate-800/60 pt-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          {r.shares_allotted ? `${r.shares_allotted} shares` : (r.lots_allotted ? `${r.lots_allotted} lot` : '0 lots')}
-                        </span>
-                        {r.check_method && (
-                          <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 rounded">
-                            {r.check_method}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : '-'}
-                      </div>
-                    </div>
+            {/* Mobile Ledger Cards */}
+            <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+              {data.results.map((r) => (
+                <div key={r.result_id} className="p-4 space-y-2.5">
+                  <div className="flex items-start justify-between gap-2.5">
+                    <h3 className="font-bold text-slate-900 dark:text-white text-[15px] leading-snug">
+                      {r.ipo_name}
+                    </h3>
+                    <StatusBadge status={r.status} size="sm" />
                   </div>
-                ))
-              )}
+
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium truncate">
+                      <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{r.member_name}</span>
+                    </span>
+                    <Badge tone="neutral" size="xs" mono>
+                      {r.pan_masked}
+                    </Badge>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-slate-800 dark:text-slate-100 tabular-nums">
+                        {formatAllotmentQty(r, '0 lots')}
+                      </span>
+                      {r.check_method && (
+                        <Badge tone="neutral" size="xs" mono uppercase>
+                          {r.check_method}
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                      {r.checked_at ? new Date(r.checked_at).toLocaleDateString() : '—'}
+                    </span>
+                  </div>
+                </div>
+              ))}
             </div>
 
-            {/* Desktop Table View (>= md) */}
+            {/* Desktop Table */}
             <div className="hidden md:block overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 dark:divide-slate-800 text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 text-xs font-semibold uppercase">
+              <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
+                <thead className="bg-slate-50/80 dark:bg-canvas-dark/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold uppercase tracking-wider">
                   <tr>
                     <th className="px-6 py-3 text-left">IPO Name</th>
                     <th className="px-6 py-3 text-left">Member</th>
                     <th className="px-6 py-3 text-left">Masked PAN</th>
                     <th className="px-6 py-3 text-left">Status</th>
-                    <th className="px-6 py-3 text-left">Lots / Shares</th>
-                    <th className="px-6 py-3 text-left">Check Method</th>
-                    <th className="px-6 py-3 text-right">Checked Timestamp</th>
+                    <th className="px-6 py-3 text-left">Allocation</th>
+                    <th className="px-6 py-3 text-left">Method</th>
+                    <th className="px-6 py-3 text-right">Checked At</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data.results.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" className="px-6 py-12 text-center text-slate-500 dark:text-slate-400 text-sm">
-                        No matching records found.
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/70">
+                  {data.results.map((r) => (
+                    <tr
+                      key={r.result_id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/35 transition-colors"
+                    >
+                      <td className="px-6 py-3.5 font-semibold text-slate-900 dark:text-white">
+                        {r.ipo_name}
+                      </td>
+                      <td className="px-6 py-3.5 text-slate-700 dark:text-slate-300">
+                        {r.member_name}
+                      </td>
+                      <td className="px-6 py-3.5 font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {r.pan_masked}
+                      </td>
+                      <td className="px-6 py-3.5">
+                        <StatusBadge status={r.status} size="sm" />
+                      </td>
+                      <td className="px-6 py-3.5 font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                        {formatAllotmentQty(r)}
+                      </td>
+                      <td className="px-6 py-3.5">
+                        {r.check_method ? (
+                          <Badge tone="neutral" size="xs" mono uppercase>
+                            {r.check_method}
+                          </Badge>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="px-6 py-3.5 text-right text-xs text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                        {r.checked_at ? new Date(r.checked_at).toLocaleString() : '—'}
                       </td>
                     </tr>
-                  ) : (
-                    data.results.map((r) => (
-                      <tr key={r.result_id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                        <td className="px-6 py-3.5 font-medium text-slate-900 dark:text-white">{r.ipo_name}</td>
-                        <td className="px-6 py-3.5 text-slate-700 dark:text-slate-300">{r.member_name}</td>
-                        <td className="px-6 py-3.5 font-mono text-xs text-slate-600 dark:text-slate-400">{r.pan_masked}</td>
-                        <td className="px-6 py-3.5">
-                          <StatusBadge status={r.status} />
-                        </td>
-                        <td className="px-6 py-3.5 font-semibold text-slate-800 dark:text-slate-200">
-                          {r.shares_allotted ? `${r.shares_allotted} shares` : (r.lots_allotted ? `${r.lots_allotted} lot` : '-')}
-                        </td>
-                        <td className="px-6 py-3.5 text-xs text-slate-500 uppercase font-mono">{r.check_method || '-'}</td>
-                        <td className="px-6 py-3.5 text-right text-xs text-slate-500">
-                          {r.checked_at ? new Date(r.checked_at).toLocaleString() : '-'}
-                        </td>
-                      </tr>
-                    ))
-                  )}
+                  ))}
                 </tbody>
               </table>
             </div>
           </>
         )}
 
-        {/* Pagination controls */}
-        <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-slate-600 dark:text-slate-400">
-          <div>
-            Showing <strong>{data.results.length}</strong> of <strong>{data.total}</strong>
+        {/* Pagination */}
+        <div className="px-4 sm:px-6 py-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+          <div className="tabular-nums">
+            <strong className="text-slate-800 dark:text-slate-200">{data.results.length}</strong> of{' '}
+            <strong className="text-slate-800 dark:text-slate-200">{data.total}</strong>
           </div>
           <div className="flex items-center gap-2">
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={page <= 1}
-              className="p-1.5 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
-              aria-label="Previous Page"
+              aria-label="Previous page"
             >
               <ChevronLeft className="w-4 h-4" />
-            </button>
-            <span className="font-semibold px-1 text-slate-800 dark:text-slate-200">
+              <span className="hidden sm:inline">Prev</span>
+            </Button>
+            <span className="font-bold px-2 text-slate-800 dark:text-slate-200 tabular-nums">
               {page} / {totalPages}
             </span>
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={page >= totalPages}
-              className="p-1.5 border border-slate-300 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 transition"
-              aria-label="Next Page"
+              aria-label="Next page"
             >
+              <span className="hidden sm:inline">Next</span>
               <ChevronRight className="w-4 h-4" />
-            </button>
+            </Button>
           </div>
         </div>
-      </div>
+      </Card>
     </div>
   );
 };

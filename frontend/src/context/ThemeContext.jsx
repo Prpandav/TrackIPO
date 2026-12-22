@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 
 const ThemeContext = createContext({
   theme: 'light',
@@ -7,46 +7,42 @@ const ThemeContext = createContext({
   isDark: false,
 });
 
+function syncThemeToDom(currentTheme) {
+  const isDark = currentTheme === 'dark';
+  document.documentElement.classList.toggle('dark', isDark);
+
+  const themeMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeMeta) {
+    themeMeta.setAttribute('content', isDark ? '#090e17' : '#f4f6fa');
+  }
+
+  try {
+    localStorage.setItem('trackipo_theme', currentTheme);
+  } catch (e) {}
+}
+
 export const ThemeProvider = ({ children }) => {
   const [theme, setThemeState] = useState(() => {
     try {
       const saved = localStorage.getItem('trackipo_theme');
       if (saved === 'dark' || saved === 'light') return saved;
     } catch (e) {}
-    return 'light'; // Clean default to light mode
+    return 'light';
   });
 
-  const applyTheme = (currentTheme) => {
-    const root = document.documentElement;
-    const body = document.body;
-    if (currentTheme === 'dark') {
-      root.classList.add('dark');
-      if (body) body.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-      if (body) body.classList.remove('dark');
-    }
-    try {
-      localStorage.setItem('trackipo_theme', currentTheme);
-    } catch (e) {}
-  };
-
   useEffect(() => {
-    applyTheme(theme);
+    syncThemeToDom(theme);
   }, [theme]);
 
-  const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setThemeState(nextTheme);
-    applyTheme(nextTheme);
-  };
-
-  const setTheme = (newTheme) => {
+  const setTheme = useCallback((newTheme) => {
     if (newTheme === 'dark' || newTheme === 'light') {
       setThemeState(newTheme);
-      applyTheme(newTheme);
     }
-  };
+  }, []);
+
+  const toggleTheme = useCallback(() => {
+    setThemeState((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme, setTheme, isDark: theme === 'dark' }}>

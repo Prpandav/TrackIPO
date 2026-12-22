@@ -1,68 +1,109 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
+import {
+  Users,
+  Search,
+  ChevronRight,
+  X,
+  FileSpreadsheet,
+  RefreshCw,
+  ArrowUpRight,
+  TrendingUp,
+} from 'lucide-react';
 import apiClient from '../api/client';
 import { useToast } from '../context/ToastContext';
-import { useTheme } from '../context/ThemeContext';
-import { 
-  FileSpreadsheet, Users, Play, Loader2, Check, Calendar, 
-  Search, SlidersHorizontal, ChevronRight, Sparkles, Building2,
-  Sun, Moon
-} from 'lucide-react';
+import {
+  PageHeader,
+  Tabs,
+  Card,
+  Avatar,
+  Badge,
+  Button,
+  Input,
+  EmptyState,
+  Skeleton,
+} from '../components/ui';
+import {
+  formatPrice,
+  parseGmp,
+  getRegistrarMeta,
+  formatIpoStatus,
+  cn,
+} from '../utils/format';
 
-const REGISTRAR_COLORS = {
-  kfintech: 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800/40',
-  linkintime: 'bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/40 dark:text-indigo-300 dark:border-indigo-800/40',
-  bigshare: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/40',
-};
-
-const formatPrice = (val) => {
-  if (!val || val === '--') return 'Book Building';
-  let clean = String(val)
-    .replace(/&amp;#8377;?/gi, '₹')
-    .replace(/&#?8377;?/gi, '₹')
-    .replace(/&amp;/gi, '&')
-    .replace(/[\u{1F300}-\u{1FAFF}]/gu, '')
-    .trim();
-  if (clean && !clean.startsWith('₹') && /^[0-9]/.test(clean)) {
-    clean = `₹${clean}`;
-  }
-  return clean || 'Book Building';
-};
+function IposSkeleton() {
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 sm:py-8 space-y-4">
+      <div className="flex justify-between items-center py-3 sm:py-0">
+        <Skeleton className="h-7 w-32" />
+        <div className="flex gap-2">
+          <Skeleton className="h-10 w-10 rounded-full" />
+          <Skeleton className="h-10 w-10 rounded-full" />
+        </div>
+      </div>
+      <Skeleton className="md:hidden h-[118px] rounded-[24px]" />
+      <div className="flex gap-2">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-9 w-24 rounded-full" />
+        ))}
+      </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        {[1, 2, 3, 4].map((i) => (
+          <Skeleton key={i} className="h-40 rounded-[22px]" />
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export const Ipos = () => {
   const [ipos, setIpos] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
-  const [filterTab, setFilterTab] = useState('all'); // 'all' | 'upcoming' | 'open' | 'allotted'
+  const [filterTab, setFilterTab] = useState('all');
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { isDark, toggleTheme } = useTheme();
 
-  const loadData = async () => {
+  const loadData = useCallback(async ({ silent = false } = {}) => {
+    if (silent) setRefreshing(true);
     try {
-      const res = await apiClient.get('/ipos');
-      setIpos(res.data);
+      const [iposRes, dashRes] = await Promise.allSettled([
+        apiClient.get('/ipos'),
+        apiClient.get('/dashboard'),
+      ]);
+      if (iposRes.status === 'fulfilled') {
+        setIpos(iposRes.value.data);
+      } else {
+        throw iposRes.reason;
+      }
+      if (dashRes.status === 'fulfilled') {
+        setSummary(dashRes.value.data?.summary || null);
+      }
     } catch (err) {
       console.error('Error fetching data:', err);
       showToast('Could not load IPO directory', 'error');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
 
-  // Filter IPOs by search and tab
   const appliedCount = ipos.filter((ipo) => (ipo.user_linked_members?.length || 0) > 0).length;
+  const query = searchQuery.trim().toLowerCase();
 
   const filteredIpos = ipos.filter((ipo) => {
     const matchesSearch =
-      ipo.short_name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ipo.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ipo.registrar?.toLowerCase().includes(searchQuery.toLowerCase());
+      !query ||
+      ipo.short_name?.toLowerCase().includes(query) ||
+      ipo.name?.toLowerCase().includes(query) ||
+      ipo.registrar?.toLowerCase().includes(query);
 
     if (!matchesSearch) return false;
 
@@ -75,210 +116,289 @@ export const Ipos = () => {
     if (filterTab === 'upcoming') {
       return ipo.status === 'upcoming';
     }
-    return true; // 'all'
+    return true;
   });
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[70vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
-      </div>
-    );
+    return <IposSkeleton />;
   }
 
+  const tabs = [
+    { id: 'all', label: 'All IPOs', count: ipos.length },
+    { id: 'applied', label: 'Applied', count: appliedCount },
+    { id: 'allotted', label: 'Allotted' },
+    { id: 'upcoming', label: 'Upcoming' },
+  ];
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-4 space-y-4 pb-24">
-      {/* Header (Narada Screen 1 Header) */}
-      <div className="pt-1 pb-1">
-        <div className="flex items-center justify-between">
-          <h1 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-            All IPOs
-          </h1>
-          <div className="flex items-center gap-1">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 sm:py-8 space-y-4">
+      <PageHeader
+        title="IPOs"
+        subtitle={`${ipos.length} live issues • ${appliedCount} applied`}
+        actions={
+          <>
             <button
-              onClick={toggleTheme}
-              className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition md:hidden"
-              aria-label="Toggle Theme"
+              type="button"
+              onClick={() => loadData({ silent: true })}
+              disabled={refreshing}
+              className="h-10 w-10 inline-flex items-center justify-center rounded-full sm:rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-surface-dark text-slate-600 dark:text-slate-300 shadow-sm active:scale-95 transition-all disabled:opacity-50"
+              aria-label="Refresh IPOs"
             >
-              {isDark ? <Sun className="w-5 h-5 text-amber-500" /> : <Moon className="w-5 h-5 text-slate-600" />}
+              <RefreshCw className={cn('w-[17px] h-[17px]', refreshing && 'animate-spin')} />
             </button>
             <button
-              onClick={() => setShowSearch(!showSearch)}
-              className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
-              aria-label="Search"
+              type="button"
+              onClick={() => {
+                if (showSearch && searchQuery) setSearchQuery('');
+                setShowSearch((prev) => !prev);
+              }}
+              className={cn(
+                'h-10 w-10 inline-flex items-center justify-center rounded-full sm:rounded-xl border shadow-sm active:scale-95 transition-all',
+                showSearch || searchQuery
+                  ? 'bg-blue-600 border-blue-600 text-white'
+                  : 'border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-surface-dark text-slate-600 dark:text-slate-300'
+              )}
+              aria-label="Toggle search"
             >
-              <Search className="w-5 h-5" />
+              {showSearch ? <X className="w-[18px] h-[18px]" /> : <Search className="w-[17px] h-[17px]" />}
+            </button>
+          </>
+        }
+      />
+
+      {/* Mobile Compact Fintech Summary Card */}
+      {summary && (
+        <div className="md:hidden rounded-[24px] p-4 bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 dark:from-blue-950/90 dark:via-slate-900 dark:to-indigo-950/90 text-white shadow-[0_10px_28px_-10px_rgba(15,23,42,0.4)] border border-slate-800/80 dark:border-blue-500/20 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 rounded-xl bg-white/10 flex items-center justify-center text-emerald-400">
+                <TrendingUp className="w-4 h-4" />
+              </span>
+              <div>
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400 block leading-none">
+                  Family Pulse
+                </span>
+                <span className="text-xs font-bold text-white mt-0.5 block tabular-nums">
+                  {appliedCount} IPO{appliedCount === 1 ? '' : 's'} tracked
+                </span>
+              </div>
+            </div>
+            <Link
+              to="/history"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 hover:bg-white/15 text-[11px] font-semibold text-blue-100 active:scale-95 transition"
+            >
+              <span>History</span>
+              <ArrowUpRight className="w-3 h-3" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-3 gap-2">
+            <Link
+              to="/history"
+              className="rounded-2xl bg-emerald-500/15 border border-emerald-400/20 px-3 py-2.5 active:scale-95 transition"
+            >
+              <span className="block text-xl font-extrabold text-emerald-300 tabular-nums leading-none">
+                {summary.allotted ?? 0}
+              </span>
+              <span className="block text-[10px] font-medium text-emerald-100/80 mt-1">
+                Allotted
+              </span>
+            </Link>
+            <Link
+              to="/history"
+              className="rounded-2xl bg-rose-500/15 border border-rose-400/20 px-3 py-2.5 active:scale-95 transition"
+            >
+              <span className="block text-xl font-extrabold text-rose-300 tabular-nums leading-none">
+                {summary.not_allotted ?? 0}
+              </span>
+              <span className="block text-[10px] font-medium text-rose-100/80 mt-1">
+                Missed
+              </span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setFilterTab('applied')}
+              className="text-left rounded-2xl bg-white/10 border border-white/10 px-3 py-2.5 active:scale-95 transition"
+            >
+              <span className="block text-xl font-extrabold text-sky-300 tabular-nums leading-none">
+                {summary.pending ?? 0}
+              </span>
+              <span className="block text-[10px] font-medium text-slate-200/80 mt-1">
+                Pending
+              </span>
             </button>
           </div>
         </div>
+      )}
 
-        {/* Expandable Search Input */}
-        {showSearch && (
-          <div className="mt-3 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
-            <input
-              type="text"
-              autoFocus
-              placeholder="Search IPO, ticker or registrar..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 text-xs bg-slate-100 dark:bg-[#151C28] rounded-xl outline-none text-slate-900 dark:text-white placeholder:text-slate-400 focus:ring-2 focus:ring-blue-500"
-            />
-          </div>
-        )}
-      </div>
+      {showSearch && (
+        <div className="animate-fade-in">
+          <Input
+            autoFocus
+            type="text"
+            inputMode="search"
+            icon={Search}
+            placeholder="Search IPO, ticker, or registrar..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            rightElement={
+              searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-full"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )
+            }
+          />
+        </div>
+      )}
 
-      {/* Tabs with Clean Active Underline (Practical & Honest Tabs) */}
-      <div className="flex items-center gap-6 overflow-x-auto border-b border-slate-200/60 dark:border-slate-800/60 text-xs font-semibold no-scrollbar pt-1">
-        {[
-          { id: 'all', label: 'All IPOs' },
-          { id: 'applied', label: `Applied (${appliedCount})` },
-          { id: 'allotted', label: 'Allotted' },
-          { id: 'upcoming', label: 'Upcoming' },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => setFilterTab(tab.id)}
-            className={`pb-2.5 whitespace-nowrap transition-colors relative shrink-0 ${
-              filterTab === tab.id
-                ? 'text-blue-600 dark:text-blue-400 font-bold'
-                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-            }`}
-          >
-            {tab.label}
-            {filterTab === tab.id && (
-              <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full animate-pop-in" />
-            )}
-          </button>
-        ))}
-      </div>
+      <Tabs items={tabs} value={filterTab} onChange={setFilterTab} variant="pills" />
 
-      {/* IPOs Card Feed (Narada Screen 1 Cards - Borderless on Mobile) */}
-      <div className="space-y-3">
-        {filteredIpos.length === 0 ? (
-          <div className="bg-white dark:bg-[#151C28] rounded-2xl p-8 text-center text-slate-500 dark:text-slate-400 text-xs sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60">
-            {filterTab === 'applied'
-              ? 'No family applications linked yet. Tap any IPO to link PANs that applied.'
-              : 'No IPOs matching your filter. Registrars auto-sync every 6 hours.'}
-          </div>
-        ) : (
-          filteredIpos.map((ipo, idx) => {
+      {filteredIpos.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon={FileSpreadsheet}
+            title={filterTab === 'applied' ? 'No applied IPOs yet' : 'No matching IPOs'}
+            description={
+              searchQuery
+                ? `No listings matched "${searchQuery}". Try another keyword.`
+                : filterTab === 'applied'
+                ? 'Tap any IPO to link the family PANs that applied.'
+                : 'Registrars auto-sync every 6 hours.'
+            }
+            action={
+              searchQuery || filterTab !== 'all' ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setFilterTab('all');
+                  }}
+                >
+                  Reset filters
+                </Button>
+              ) : null
+            }
+          />
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {filteredIpos.map((ipo, idx) => {
             const linkedCount = ipo.user_linked_members?.length || 0;
-            const regColor =
-              REGISTRAR_COLORS[ipo.registrar?.toLowerCase()] ||
-              'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300';
-
-            // Generate clean 2-letter avatar from short_name
-            const initials = (ipo.short_name || 'IP')
-              .replace(/[^A-Za-z0-9]/g, '')
-              .slice(0, 2)
-              .toUpperCase();
+            const reg = getRegistrarMeta(ipo.registrar);
+            const gmp = parseGmp(ipo.gmp, ipo.gmp_percent);
+            const dateLabel =
+              ipo.open_date && ipo.close_date
+                ? `${ipo.open_date} – ${ipo.close_date}`
+                : ipo.allotment_date
+                ? `Allotment ${ipo.allotment_date}`
+                : 'Dates TBA';
+            const subLabel =
+              ipo.subscription && ipo.subscription !== '--'
+                ? ipo.subscription
+                : ipo.status === 'allotting'
+                ? 'Live'
+                : formatIpoStatus(ipo.status);
 
             return (
-              <div
+              <Card
                 key={ipo.id}
+                padding="sm"
+                interactive
+                role="link"
+                tabIndex={0}
                 onClick={() => navigate(`/ipos/${ipo.id}/status`)}
-                style={{ animationDelay: `${Math.min(idx * 35, 300)}ms` }}
-                className="animate-fade-in-up group cursor-pointer bg-white dark:bg-[#151C28] rounded-2xl p-4 shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-none hover:shadow-md active:scale-[0.985] transition-all duration-200 space-y-3 sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(`/ipos/${ipo.id}/status`);
+                  }
+                }}
+                style={{ animationDelay: `${Math.min(idx * 25, 200)}ms` }}
+                className="animate-fade-in-up group flex flex-col gap-3 rounded-[22px] sm:rounded-2xl active:scale-[0.985] focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
               >
-                {/* Top Row: Avatar + Ticker + Registrar Tag + Applied Badge */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-11 h-11 rounded-full bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-black text-xs flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
-                      {initials}
-                    </div>
-
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <Avatar
+                      name={ipo.short_name}
+                      tone={reg.tone === 'warning' ? 'warning' : reg.tone === 'indigo' ? 'indigo' : 'brand'}
+                      size="lg"
+                      rounded="xl"
+                    />
                     <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="font-extrabold text-slate-900 dark:text-white text-sm sm:text-base tracking-tight truncate">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h3 className="font-extrabold text-slate-900 dark:text-white text-[15px] tracking-tight truncate group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                           {ipo.short_name}
                         </h3>
-                        <span
-                          className={`text-[9px] font-mono font-bold uppercase px-2 py-0.5 rounded-full ${regColor}`}
-                        >
-                          {ipo.registrar}
-                        </span>
-                        {linkedCount > 0 && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100/90 dark:text-emerald-300 dark:bg-emerald-950/70 px-2 py-0.5 rounded-full shrink-0">
-                            <Users className="w-3 h-3" /> {linkedCount} Applied
-                          </span>
-                        )}
+                        <Badge tone={reg.tone} size="xs" mono uppercase>
+                          {reg.label}
+                        </Badge>
                       </div>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5 font-medium">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
                         {ipo.name}
                       </p>
-                      <p className="text-[11px] text-slate-400 dark:text-slate-500 mt-0.5">
-                        {ipo.open_date && ipo.close_date ? `${ipo.open_date} - ${ipo.close_date}` : ipo.allotment_date ? `Allotment: ${ipo.allotment_date}` : 'Dates TBA'}
-                      </p>
+                      <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+                        <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums">
+                          {dateLabel}
+                        </span>
+                        {linkedCount > 0 && (
+                          <Badge tone="success" size="xs">
+                            <Users className="w-3 h-3" /> {linkedCount} applied
+                          </Badge>
+                        )}
+                      </div>
                     </div>
                   </div>
-
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
+                  <span className="w-7 h-7 rounded-full bg-slate-100 dark:bg-surface-subtle-dark flex items-center justify-center text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 mt-0.5 transition-colors">
+                    <ChevronRight className="w-4 h-4" />
+                  </span>
                 </div>
 
-                {/* 3-Column Metric Grid (Narada Screen 1: Price Range | GMP | Subscription) */}
-                <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-100 dark:border-slate-800/50 text-xs">
-                  <div>
-                    <span className="block text-[10px] text-slate-400 dark:text-slate-500 uppercase font-semibold">
-                      Price range
+                {/* Crisp Tinted Metric Strip */}
+                <div className="grid grid-cols-3 gap-2 rounded-2xl bg-slate-50/95 dark:bg-canvas-dark/75 border border-slate-100 dark:border-slate-800/70 px-3 py-2.5 text-xs tabular-nums">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 dark:text-slate-500 uppercase font-semibold tracking-wider">
+                      Price Band
                     </span>
-                    <strong className="text-slate-800 dark:text-slate-200 font-medium truncate block">
+                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate block mt-0.5">
                       {formatPrice(ipo.price_range)}
-                    </strong>
+                    </span>
                   </div>
-
-                  <div>
-                    <span className="block text-[10px] text-slate-400 dark:text-slate-500 uppercase font-semibold">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-slate-400 dark:text-slate-500 uppercase font-semibold tracking-wider">
                       GMP
                     </span>
-                    {(() => {
-                      const cleanGmp = ipo.gmp
-                        ? String(ipo.gmp)
-                            .replace(/&amp;#8377;?/gi, '')
-                            .replace(/&#?8377;?/gi, '')
-                            .replace(/₹/g, '')
-                            .trim()
-                        : '';
-                      const gmpNum = parseFloat(cleanGmp.replace(/[^0-9.-]/g, ''));
-                      const hasGmp = !isNaN(gmpNum) && gmpNum > 0;
-                      return (
-                        <span
-                          className={`inline-block font-bold ${
-                            hasGmp
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : 'text-slate-600 dark:text-slate-400'
-                          }`}
-                        >
-                          {hasGmp
-                            ? `+₹${cleanGmp} (${ipo.gmp_percent || '0%'})`
-                            : !isNaN(gmpNum) && gmpNum === 0
-                            ? '₹0.0 (0.0%)'
-                            : cleanGmp
-                            ? `₹${cleanGmp}`
-                            : '--'}
-                        </span>
-                      );
-                    })()}
-                  </div>
-
-                  <div>
-                    <span className="block text-[10px] text-slate-400 dark:text-slate-500 uppercase font-semibold">
-                      Subscription
+                    <span
+                      className={cn(
+                        'font-bold truncate block mt-0.5',
+                        gmp.positive
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-slate-500 dark:text-slate-400'
+                      )}
+                    >
+                      {gmp.label}
                     </span>
-                    <span className="font-semibold text-slate-800 dark:text-slate-200">
-                      {ipo.subscription && ipo.subscription !== '--'
-                        ? ipo.subscription
-                        : ipo.status === 'allotting'
-                        ? 'Live'
-                        : ipo.status}
+                  </div>
+                  <div className="min-w-0 text-right">
+                    <span className="block text-[10px] text-slate-400 dark:text-slate-500 uppercase font-semibold tracking-wider">
+                      Status
+                    </span>
+                    <span className="font-bold text-slate-800 dark:text-slate-100 truncate block mt-0.5">
+                      {subLabel}
                     </span>
                   </div>
                 </div>
-              </div>
+              </Card>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   );
 };

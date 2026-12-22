@@ -1,33 +1,62 @@
-import React, { useState, useEffect } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import React, { useState, useEffect, useCallback } from 'react';
+import { useParams, Link } from 'react-router-dom';
+import { RefreshCw, Loader2, Users, Search, X, Check } from 'lucide-react';
 import apiClient from '../api/client';
 import { useToast } from '../context/ToastContext';
-import { useTheme } from '../context/ThemeContext';
+import { useJobPoller } from '../hooks/useJobPoller';
 import { Confetti } from '../components/Confetti';
-import { 
-  ArrowLeft, RefreshCw, CheckCircle2, XCircle, Clock, 
-  Loader2, Users, ShieldCheck, Check, Search, Calendar, ChevronRight,
-  Sun, Moon, Sparkles
-} from 'lucide-react';
+import { StatusBadge } from '../components/StatusBadge';
+import {
+  PageHeader,
+  Tabs,
+  Card,
+  Avatar,
+  Badge,
+  Button,
+  buttonClasses,
+  Input,
+  ProgressBar,
+  EmptyState,
+  Skeleton,
+} from '../components/ui';
+import { getRegistrarMeta, cn } from '../utils/format';
+
+function IpoStatusSkeleton() {
+  return (
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 sm:py-8 space-y-4">
+      <div className="flex items-center gap-3 py-3 sm:py-0">
+        <Skeleton className="h-10 w-10 rounded-full" />
+        <div className="space-y-1.5 flex-1">
+          <Skeleton className="h-5 w-44" />
+          <Skeleton className="h-3.5 w-56" />
+        </div>
+      </div>
+      <Skeleton className="h-12 rounded-2xl" />
+      <div className="grid grid-cols-3 gap-2.5">
+        {[1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-20 rounded-[20px]" />
+        ))}
+      </div>
+      <Skeleton className="h-64 rounded-[22px]" />
+    </div>
+  );
+}
 
 export const IpoStatus = () => {
   const { id: ipoId } = useParams();
-  const navigate = useNavigate();
   const { showToast } = useToast();
-  const { theme, toggleTheme } = useTheme();
 
   const [data, setData] = useState(null);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState('status'); // 'status' | 'applicants'
+  const [activeTab, setActiveTab] = useState('status');
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [savingApplicants, setSavingApplicants] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [activeJob, setActiveJob] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showConfetti, setShowConfetti] = useState(false);
 
-  const loadIpoResults = async () => {
+  const loadIpoResults = useCallback(async () => {
     try {
       const [res, membersRes] = await Promise.all([
         apiClient.get(`/ipos/${ipoId}/results`),
@@ -35,61 +64,46 @@ export const IpoStatus = () => {
       ]);
       setData(res.data);
       setMembers(membersRes.data);
-      const linkedIds = res.data.results.map((r) => String(r.member_id));
-      setSelectedMemberIds(linkedIds);
+      setSelectedMemberIds(res.data.results.map((r) => String(r.member_id)));
     } catch (err) {
       console.error('Failed to load IPO details:', err);
       showToast('Could not load IPO allotment data', 'error');
     } finally {
       setLoading(false);
     }
-  };
+  }, [ipoId, showToast]);
 
   useEffect(() => {
     loadIpoResults();
-  }, [ipoId]);
+  }, [loadIpoResults]);
 
-  // Poll job status if check is running
-  useEffect(() => {
-    let interval = null;
-    if (activeJob?.job_id && activeJob.status !== 'completed' && activeJob.status !== 'failed') {
-      interval = setInterval(async () => {
-        try {
-          const res = await apiClient.get(`/jobs/${activeJob.job_id}/status`);
-          setActiveJob(res.data);
-          if (res.data.status === 'completed' || res.data.status === 'failed') {
-            clearInterval(interval);
-            setChecking(false);
-            loadIpoResults();
-            if (res.data.status === 'completed') {
-              if (res.data.allotted_count > 0) {
-                setShowConfetti(true);
-                showToast(`🎉 Congratulations! ${res.data.allotted_count} application(s) ALLOTTED!`, 'success');
-              } else {
-                showToast('Verification complete. No allotments found.', 'info');
-              }
-            } else {
-              showToast('Verification failed. Registrar portal may be busy.', 'error');
-            }
-          }
-        } catch (e) {
-          console.error('Error polling job:', e);
-          clearInterval(interval);
-          setChecking(false);
-        }
-      }, 2500);
-    }
-    return () => {
-      if (interval) clearInterval(interval);
-    };
-  }, [activeJob?.job_id, activeJob?.status]);
+  const { activeJob, progress, startJob, isRunning } = useJobPoller({
+    onComplete: (job) => {
+      setChecking(false);
+      loadIpoResults();
+      if (job.allotted_count > 0) {
+        setShowConfetti(true);
+        showToast(`Congratulations! ${job.allotted_count} application(s) allotted!`, 'success');
+      } else {
+        showToast('Verification complete. No allotments found.', 'info');
+      }
+    },
+    onFail: () => {
+      setChecking(false);
+      loadIpoResults();
+      showToast('Verification failed. Registrar portal may be busy.', 'error');
+    },
+    onError: () => {
+      setChecking(false);
+    },
+  });
 
   const handleTriggerCheck = async () => {
     if (checking) return;
     setChecking(true);
     try {
       const res = await apiClient.post(`/ipos/${ipoId}/check`);
-      setActiveJob({
+      startJob({
         job_id: res.data.job_id,
         status: 'running',
         total_pans: res.data.total_pans,
@@ -102,12 +116,24 @@ export const IpoStatus = () => {
     }
   };
 
+  const handleManualOverride = async (resultId, newStatus) => {
+    try {
+      await apiClient.patch(`/results/${resultId}`, {
+        status: newStatus,
+        lots_allotted: newStatus === 'allotted' ? 1 : 0,
+      });
+      showToast(`Marked as ${newStatus === 'allotted' ? 'Allotted' : 'Not Allotted'}`, 'success');
+      loadIpoResults();
+    } catch (err) {
+      showToast('Failed to update result', 'error');
+    }
+  };
+
   const handleToggleMember = (memberId) => {
     const targetId = String(memberId);
-    setSelectedMemberIds((prev) => {
-      const exists = prev.some((id) => String(id) === targetId);
-      return exists ? prev.filter((id) => String(id) !== targetId) : [...prev, targetId];
-    });
+    setSelectedMemberIds((prev) =>
+      prev.includes(targetId) ? prev.filter((id) => id !== targetId) : [...prev, targetId]
+    );
   };
 
   const handleSaveApplicants = async () => {
@@ -116,7 +142,7 @@ export const IpoStatus = () => {
       await apiClient.post(`/ipos/${ipoId}/link`, {
         member_ids: selectedMemberIds,
       });
-      showToast('Updated linked applicants for this IPO!', 'success');
+      showToast('Updated linked applicants for this IPO', 'success');
       setActiveTab('status');
       await loadIpoResults();
     } catch (err) {
@@ -127,326 +153,357 @@ export const IpoStatus = () => {
   };
 
   if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-[70vh]">
-        <Loader2 className="w-8 h-8 animate-spin text-blue-600 dark:text-blue-400" />
-      </div>
-    );
+    return <IpoStatusSkeleton />;
   }
 
   const ipo = data?.ipo;
+  const reg = getRegistrarMeta(ipo?.registrar);
   const results = data?.results || [];
-  const filteredResults = results.filter((r) => 
-    r.member_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    r.pan_masked.toLowerCase().includes(searchQuery.toLowerCase())
+  const query = searchQuery.trim().toLowerCase();
+  const filteredResults = results.filter(
+    (r) =>
+      !query ||
+      r.member_name?.toLowerCase().includes(query) ||
+      r.pan_masked?.toLowerCase().includes(query)
   );
 
+  const tabs = [
+    { id: 'status', label: 'Outcomes', count: results.length },
+    { id: 'applicants', label: 'Applicants', count: selectedMemberIds.length },
+  ];
+
   return (
-    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-4 space-y-4 pb-28">
-      {/* Allotment Celebration Confetti */}
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 sm:py-8 space-y-4">
       {showConfetti && <Confetti duration={3200} onComplete={() => setShowConfetti(false)} />}
-      {/* Top App Bar (Narada Screen 2 Header) */}
-      <div className="flex items-center justify-between gap-2 pt-1 pb-1">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <button
-            onClick={() => navigate('/ipos')}
-            className="p-2 -ml-2 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors shrink-0"
-            aria-label="Back"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
-                {ipo?.short_name}
-              </h1>
-              <span className="text-[10px] font-mono font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 shrink-0">
-                {ipo?.registrar}
-              </span>
-            </div>
-            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 truncate">
-              {ipo?.name}
-            </p>
-          </div>
-        </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+      <PageHeader
+        backTo="/ipos"
+        title={ipo?.short_name || 'IPO Status'}
+        subtitle={ipo?.name}
+        badge={
+          <Badge tone={reg.tone} size="xs" mono uppercase>
+            {reg.label}
+          </Badge>
+        }
+        actions={
           <button
-            onClick={toggleTheme}
-            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition md:hidden"
-            title="Toggle theme"
-            aria-label="Toggle theme"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
-          </button>
-          <button
+            type="button"
             onClick={loadIpoResults}
-            className="p-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            title="Refresh"
+            className="h-10 w-10 inline-flex items-center justify-center rounded-full sm:rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-surface-dark text-slate-600 dark:text-slate-300 shadow-sm active:scale-95 transition-all"
+            title="Refresh outcomes"
+            aria-label="Refresh outcomes"
           >
-            <RefreshCw className="w-4 h-4" />
+            <RefreshCw className="w-[17px] h-[17px]" />
           </button>
-        </div>
-      </div>
+        }
+      />
 
-      {/* Segmented Sub-Tabs (Saved PANs vs Manage Applicants) */}
-      <div className="flex border-b border-slate-200 dark:border-slate-800 text-xs font-semibold">
-        <button
-          onClick={() => setActiveTab('status')}
-          className={`pb-2.5 px-3 transition-colors relative ${
-            activeTab === 'status'
-              ? 'text-blue-600 dark:text-blue-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
-        >
-          Allotment Outcomes ({results.length})
-          {activeTab === 'status' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full" />
-          )}
-        </button>
-        <button
-          onClick={() => setActiveTab('applicants')}
-          className={`pb-2.5 px-3 transition-colors relative ${
-            activeTab === 'applicants'
-              ? 'text-blue-600 dark:text-blue-400 font-bold'
-              : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-          }`}
-        >
-          Select Applicants ({selectedMemberIds.length})
-          {activeTab === 'applicants' && (
-            <div className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600 dark:bg-blue-400 rounded-full" />
-          )}
-        </button>
-      </div>
+      <Tabs items={tabs} value={activeTab} onChange={setActiveTab} variant="segmented" />
 
       {activeTab === 'status' ? (
-        <>
-          {/* Summary Status Badges Row (Narada Screen 2 - Borderless Pills) */}
-          <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
-            <div className="py-2.5 px-2 rounded-2xl bg-emerald-500/10 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 font-bold">
-              <span className="block text-base sm:text-lg font-black font-mono">
+        <div className="space-y-4">
+          {/* Summary KPI Strip */}
+          <div className="grid grid-cols-3 gap-2.5 text-center">
+            <div className="rounded-[20px] p-3.5 bg-emerald-50/85 border border-emerald-200/80 dark:bg-emerald-500/10 dark:border-emerald-500/25">
+              <div className="text-2xl font-extrabold text-emerald-700 dark:text-emerald-300 tabular-nums leading-none">
                 {data?.allotted_count || 0}
-              </span>
-              <span className="text-[10px] sm:text-xs tracking-tight">
-                Allotted ({data?.total_shares || 0} shares)
-              </span>
+              </div>
+              <div className="text-[11px] font-semibold text-emerald-700/80 dark:text-emerald-400 mt-1.5 truncate tabular-nums">
+                Allotted{data?.total_shares ? ` · ${data.total_shares}` : ''}
+              </div>
             </div>
 
-            <div className="py-2.5 px-2 rounded-2xl bg-rose-500/10 dark:bg-rose-950/40 text-rose-700 dark:text-rose-400 font-bold">
-              <span className="block text-base sm:text-lg font-black font-mono">
+            <div className="rounded-[20px] p-3.5 bg-rose-50/85 border border-rose-200/80 dark:bg-rose-500/10 dark:border-rose-500/25">
+              <div className="text-2xl font-extrabold text-rose-700 dark:text-rose-300 tabular-nums leading-none">
                 {data?.not_allotted_count || 0}
-              </span>
-              <span className="text-[10px] sm:text-xs tracking-tight">Not Allotted</span>
+              </div>
+              <div className="text-[11px] font-semibold text-rose-700/80 dark:text-rose-400 mt-1.5">
+                Missed
+              </div>
             </div>
 
-            <div className="py-2.5 px-2 rounded-2xl bg-slate-500/10 dark:bg-slate-800/40 text-slate-700 dark:text-slate-300 font-bold">
-              <span className="block text-base sm:text-lg font-black font-mono">
+            <div className="rounded-[20px] p-3.5 bg-white border border-slate-200/80 dark:bg-surface-dark dark:border-slate-800/90">
+              <div className="text-2xl font-extrabold text-slate-700 dark:text-slate-200 tabular-nums leading-none">
                 {data?.pending_count || 0}
-              </span>
-              <span className="text-[10px] sm:text-xs tracking-tight">Pending</span>
+              </div>
+              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 mt-1.5">
+                Pending
+              </div>
             </div>
           </div>
 
-          {/* Active Job Checking Progress Banner */}
-          {activeJob && activeJob.status !== 'completed' && (
-            <div className="p-3.5 bg-blue-500/10 dark:bg-blue-950/40 rounded-2xl space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2">
+          {/* Active Polling Progress Banner */}
+          {isRunning && activeJob && (
+            <div className="p-4 rounded-[20px] bg-blue-50 border border-blue-200 dark:bg-blue-500/10 dark:border-blue-500/25 space-y-2.5 animate-fade-in">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-2 font-semibold text-blue-900 dark:text-blue-200 tabular-nums">
                   <Loader2 className="w-4 h-4 animate-spin text-blue-600 dark:text-blue-400" />
-                  <span className="font-semibold text-blue-900 dark:text-blue-200">
-                    Scanning {ipo?.registrar} API ({activeJob.checked_pans || 0} / {activeJob.total_pans || 0})
+                  <span>
+                    Checking {reg.label} ({activeJob.checked_pans || 0}/{activeJob.total_pans || 0})
                   </span>
-                </div>
-                <span className="text-[10px] font-mono text-blue-700 dark:text-blue-300 uppercase font-bold">
-                  {activeJob.status}
                 </span>
+                <Badge tone="brand" size="xs" mono uppercase>
+                  {activeJob.status}
+                </Badge>
               </div>
-              <div className="w-full bg-blue-200/60 dark:bg-blue-900/50 rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-blue-600 dark:bg-blue-400 h-1.5 transition-all duration-300 rounded-full"
-                  style={{
-                    width: `${activeJob.total_pans ? Math.round(((activeJob.checked_pans || 0) / activeJob.total_pans) * 100) : 15}%`,
-                  }}
-                />
-              </div>
+              <ProgressBar value={progress} />
             </div>
           )}
 
-          {/* Applicant Rows List (Narada Screen 2 - Borderless Linear Layout) */}
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/50 pt-1">
-            {results.length === 0 ? (
-              <div className="py-12 text-center space-y-3">
-                <Users className="w-8 h-8 text-slate-400 mx-auto" />
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  No family members linked to {ipo?.short_name} yet.
-                </p>
-                <button
-                  onClick={() => setActiveTab('applicants')}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm transition"
-                >
-                  Select Applicants Now
-                </button>
-              </div>
-            ) : (
-              filteredResults.map((item, index) => {
-                const initial = item.member_name ? item.member_name.charAt(0).toUpperCase() : '?';
-                const isAllotted = item.status === 'allotted';
-                const isNotAllotted = item.status === 'not_allotted';
-
-                return (
-                  <div
-                    key={item.result_id}
-                    style={{ animationDelay: `${index * 50}ms` }}
-                    className="animate-fade-in-up py-3 sm:py-3.5 flex items-center justify-between gap-3 hover:bg-slate-100/50 dark:hover:bg-slate-800/20 transition rounded-xl px-1"
+          {/* Search Filter */}
+          {results.length >= 4 && (
+            <Input
+              type="text"
+              inputMode="search"
+              icon={Search}
+              placeholder="Filter by name or PAN..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              rightElement={
+                searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="p-2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-full"
+                    aria-label="Clear filter"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      {/* Avatar Circle */}
-                      <div className="w-10 h-10 rounded-full bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 font-bold flex items-center justify-center text-sm shrink-0">
-                        {initial}
-                      </div>
+                    <X className="w-4 h-4" />
+                  </button>
+                )
+              }
+            />
+          )}
 
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
-                          {item.member_name}
-                        </h4>
-                        <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 block mt-0.5">
-                          {item.pan_masked}
-                        </span>
-                      </div>
-                    </div>
+          {/* Applicant Outcomes List */}
+          <Card padding="none" className="overflow-hidden rounded-[22px]">
+            {results.length === 0 ? (
+              <EmptyState
+                icon={Users}
+                title={`No applicants linked yet`}
+                description="Tap Applicants to pick which family members applied for this IPO."
+                action={
+                  <Button variant="primary" size="md" onClick={() => setActiveTab('applicants')}>
+                    Select Applicants
+                  </Button>
+                }
+              />
+            ) : filteredResults.length === 0 ? (
+              <EmptyState
+                icon={Search}
+                title="No matching applicants"
+                description={`Nothing matched "${searchQuery}".`}
+                action={
+                  <Button variant="secondary" size="sm" onClick={() => setSearchQuery('')}>
+                    Clear filter
+                  </Button>
+                }
+              />
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {filteredResults.map((item, idx) => {
+                  const isAllotted = item.status === 'allotted';
+                  const isNotAllotted = item.status === 'not_allotted';
+                  const isManual = item.status === 'manual_required';
+                  const displayStatus = checking && item.status === 'pending' ? 'checking' : item.status;
 
-                    <div className="text-right shrink-0">
-                      {isAllotted ? (
-                        <div>
-                          <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-bold text-emerald-600 dark:text-emerald-400">
-                            {item.shares_allotted ? `${item.shares_allotted} Shares Allotted` : 'Allotted'}
-                          </span>
-                          <span className="block text-[10px] text-emerald-700/80 dark:text-emerald-500/80 font-medium">
-                            {item.lots_allotted ? `${item.lots_allotted} Lot` : '1 Lot'}
-                          </span>
+                  return (
+                    <div
+                      key={item.result_id}
+                      style={{ animationDelay: `${Math.min(idx * 25, 220)}ms` }}
+                      className={cn(
+                        'animate-fade-in-up p-4 flex flex-col gap-3 transition-colors',
+                        isAllotted && 'bg-emerald-50/40 dark:bg-emerald-500/5'
+                      )}
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Avatar
+                            name={item.member_name}
+                            maxLength={1}
+                            tone={isAllotted ? 'success' : 'brand'}
+                            size="lg"
+                          />
+                          <div className="min-w-0">
+                            <h4 className="text-[15px] font-bold text-slate-900 dark:text-white truncate leading-snug">
+                              {item.member_name}
+                            </h4>
+                            <span className="text-xs font-mono text-slate-500 dark:text-slate-400 block mt-0.5">
+                              {item.pan_masked}
+                            </span>
+                          </div>
                         </div>
-                      ) : isNotAllotted ? (
-                        <div>
-                          <span className="text-xs sm:text-sm font-semibold text-rose-600 dark:text-rose-400">
+
+                        <div className="text-right shrink-0 flex flex-col items-end gap-1">
+                          <StatusBadge status={displayStatus} size="sm" />
+                          {isAllotted && (
+                            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                              {item.shares_allotted ? `${item.shares_allotted} shares` : ''}
+                              {item.shares_allotted && item.lots_allotted ? ' · ' : ''}
+                              {item.lots_allotted ? `${item.lots_allotted} lot` : !item.shares_allotted ? '1 lot' : ''}
+                            </span>
+                          )}
+                          {isNotAllotted && (
+                            <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                              Refund initiated
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {isManual && (
+                        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/70">
+                          <Button
+                            variant="softSuccess"
+                            size="sm"
+                            onClick={() => handleManualOverride(item.result_id, 'allotted')}
+                          >
+                            Mark Allotted
+                          </Button>
+                          <Button
+                            variant="softDanger"
+                            size="sm"
+                            onClick={() => handleManualOverride(item.result_id, 'not_allotted')}
+                          >
                             Not Allotted
-                          </span>
-                          <span className="block text-[10px] text-slate-400">
-                            Refund Initiated
-                          </span>
+                          </Button>
                         </div>
-                      ) : checking ? (
-                        <div className="flex items-center gap-1.5 text-xs text-blue-600 dark:text-blue-400 font-semibold">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          <span>Checking</span>
-                        </div>
-                      ) : (
-                        <span className="text-xs font-medium text-slate-400">
-                          Pending
-                        </span>
                       )}
                     </div>
-                  </div>
-                );
-              })
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : (
+        /* Select Applicants Tab */
+        <div className="space-y-3.5">
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              Tap family members who applied
+            </p>
+            {members.length > 0 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMemberIds(members.map((m) => String(m.id)))}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300 active:scale-95 transition"
+                >
+                  All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMemberIds([])}
+                  className="text-xs font-semibold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-surface-subtle-dark dark:text-slate-300 active:scale-95 transition"
+                >
+                  Clear
+                </button>
+              </div>
             )}
           </div>
-        </>
-      ) : (
-        /* Manage Applicants Tab - Borderless */
-        <div className="space-y-4 pt-1">
-          <div className="flex justify-between items-center">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white">Who applied for this IPO?</h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Select all family members with active applications</p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedMemberIds(members.map((m) => String(m.id)))}
-                className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
-              >
-                Select All
-              </button>
-              <span className="text-slate-300 dark:text-slate-700">|</span>
-              <button
-                type="button"
-                onClick={() => setSelectedMemberIds([])}
-                className="text-xs font-semibold text-slate-500 dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 transition"
-              >
-                Deselect All
-              </button>
-            </div>
-          </div>
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800/50">
+          <Card padding="none" className="overflow-hidden rounded-[22px]">
             {members.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-500">
-                No family members found. Add members in the PANs tab first.
-              </div>
+              <EmptyState
+                icon={Users}
+                title="No family PANs saved"
+                description="Add family PANs in the PANs tab before linking applications."
+                action={
+                  <Link to="/members" className={buttonClasses({ variant: 'primary', size: 'md' })}>
+                    Open PAN Vault
+                  </Link>
+                }
+              />
             ) : (
-              members.map((m) => {
-                const memberIdStr = String(m.id);
-                const isChecked = selectedMemberIds.some((id) => String(id) === memberIdStr);
-                const initial = m.name ? m.name.charAt(0).toUpperCase() : '?';
-                return (
-                  <label
-                    key={m.id}
-                    className="flex items-center justify-between py-3 cursor-pointer hover:bg-slate-100/40 dark:hover:bg-slate-800/20 select-none transition rounded-xl px-1"
-                  >
-                    <div className="flex items-center gap-3">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                {members.map((m) => {
+                  const idStr = String(m.id);
+                  const isChecked = selectedMemberIds.includes(idStr);
+                  return (
+                    <label
+                      key={m.id}
+                      className={cn(
+                        'flex items-center justify-between gap-3 p-4 min-h-[68px] cursor-pointer select-none transition-colors active:bg-slate-100/70 dark:active:bg-slate-800/50',
+                        isChecked
+                          ? 'bg-blue-50/55 dark:bg-blue-500/10'
+                          : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30'
+                      )}
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <Avatar name={m.name} maxLength={1} size="lg" tone={isChecked ? 'brand' : 'neutral'} />
+                        <div className="min-w-0">
+                          <span className="font-bold text-slate-900 dark:text-white text-[15px] block truncate">
+                            {m.name}
+                          </span>
+                          <span className="font-mono text-xs text-slate-500 dark:text-slate-400 block mt-0.5">
+                            {m.pan_masked}
+                          </span>
+                        </div>
+                      </div>
+
                       <input
                         type="checkbox"
                         checked={isChecked}
                         onChange={() => handleToggleMember(m.id)}
-                        className="w-4 h-4 text-blue-600 rounded border-slate-300 dark:border-slate-700 focus:ring-blue-500 dark:bg-slate-800"
+                        className="sr-only"
                       />
-                      <div className="w-9 h-9 rounded-full bg-blue-500/10 dark:bg-blue-500/20 flex items-center justify-center text-xs font-bold text-blue-600 dark:text-blue-400">
-                        {initial}
-                      </div>
-                      <div>
-                        <span className="font-bold text-slate-800 dark:text-slate-200 text-xs sm:text-sm block">
-                          {m.name}
-                        </span>
-                        <span className="font-mono text-[11px] text-slate-400 block">
-                          {m.pan_masked}
-                        </span>
-                      </div>
-                    </div>
-                  </label>
-                );
-              })
+                      <span
+                        className={cn(
+                          'w-6 h-6 rounded-full border-2 flex items-center justify-center shrink-0 transition-all',
+                          isChecked
+                            ? 'bg-blue-600 border-blue-600 text-white scale-105'
+                            : 'bg-white dark:bg-canvas-dark border-slate-300 dark:border-slate-600'
+                        )}
+                        aria-hidden="true"
+                      >
+                        {isChecked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             )}
-          </div>
-
-          <button
-            onClick={handleSaveApplicants}
-            disabled={savingApplicants}
-            className="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white text-xs sm:text-sm font-bold rounded-2xl shadow-md shadow-blue-500/20 transition disabled:opacity-50"
-          >
-            {savingApplicants ? 'Saving...' : 'Save & View Allotment'}
-          </button>
+          </Card>
         </div>
       )}
 
-      {/* Floating Bottom Action Dock (Narada Screen 2 & 5) */}
-      <div className="fixed bottom-4 sm:bottom-6 left-0 right-0 z-30 pointer-events-none px-4">
-        <div className="max-w-md mx-auto pointer-events-auto">
-          {/* Main 1-Click Batch Check Button */}
-          <button
-            onClick={handleTriggerCheck}
-            disabled={checking || results.length === 0}
-            className="w-full inline-flex items-center justify-center gap-2 py-3 px-5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 active:scale-95 text-white text-xs sm:text-sm font-bold rounded-2xl shadow-lg shadow-blue-500/25 transition-all disabled:opacity-50"
-          >
-            {checking ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" /> Verifying Live...
-              </>
-            ) : (
-              <>
-                <RefreshCw className="w-4 h-4" /> Check All ({results.length} PANs)
-              </>
-            )}
-          </button>
+      {/* Docked Sticky Bottom Thumb Action Bar */}
+      <div className="fixed bottom-0 left-0 right-0 z-30 bg-white/90 dark:bg-canvas-dark/90 backdrop-blur-2xl border-t border-slate-200/80 dark:border-slate-800/80 px-4 pt-3 pb-[max(0.9rem,env(safe-area-inset-bottom))]">
+        <div className="max-w-3xl mx-auto">
+          {activeTab === 'status' ? (
+            <Button
+              variant="gradient"
+              size="lg"
+              fullWidth
+              loading={checking}
+              disabled={checking || results.length === 0}
+              onClick={handleTriggerCheck}
+              className="h-[52px] text-[15px] rounded-2xl shadow-lg shadow-blue-600/25"
+            >
+              {!checking && <RefreshCw className="w-4 h-4" />}
+              <span>
+                {checking
+                  ? 'Checking Registrar...'
+                  : `Check All (${results.length} PAN${results.length === 1 ? '' : 's'})`}
+              </span>
+            </Button>
+          ) : (
+            <Button
+              variant="gradient"
+              size="lg"
+              fullWidth
+              loading={savingApplicants}
+              disabled={members.length === 0}
+              onClick={handleSaveApplicants}
+              className="h-[52px] text-[15px] rounded-2xl shadow-lg shadow-blue-600/25"
+            >
+              <span>
+                {savingApplicants
+                  ? 'Saving...'
+                  : `Save ${selectedMemberIds.length} Applicant${selectedMemberIds.length === 1 ? '' : 's'}`}
+              </span>
+            </Button>
+          )}
         </div>
       </div>
     </div>

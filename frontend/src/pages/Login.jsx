@@ -1,18 +1,17 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { Lock, Mail, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { useTheme } from '../context/ThemeContext';
-import { Lock, Mail, Loader2, AlertCircle, Sun, Moon } from 'lucide-react';
-import { GoogleLoginButton } from '../components/GoogleLoginButton';
+import { AuthLayout } from '../components/AuthLayout';
+import { Input, Label, Button } from '../components/ui';
 
 export const Login = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
-  const { theme, toggleTheme } = useTheme();
-  const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -20,7 +19,6 @@ export const Login = () => {
     setLoading(true);
     try {
       await login(email, password);
-      navigate('/');
     } catch (err) {
       setError(err.response?.data?.detail || 'Invalid email or password');
     } finally {
@@ -29,107 +27,65 @@ export const Login = () => {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-[#0E131C] py-12 px-4 sm:px-6 lg:px-8 transition-colors relative">
-      {/* Top Floating Theme Toggle */}
-      <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
-        <button
-          onClick={toggleTheme}
-          className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800 transition"
-          title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
-          aria-label="Toggle theme"
-        >
-          {theme === 'dark' ? <Sun className="w-5 h-5 text-amber-400" /> : <Moon className="w-5 h-5 text-slate-600" />}
-        </button>
-      </div>
-
-      <div className="max-w-md w-full space-y-6 bg-white dark:bg-[#151C28] p-6 sm:p-8 rounded-3xl shadow-[0_4px_20px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 transition-colors">
-        <div className="text-center">
-          <Link to="/" className="inline-block">
-            <h1 className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-400 dark:to-indigo-400 bg-clip-text text-transparent">
-              TrackIPO
-            </h1>
-          </Link>
-          <h2 className="mt-2 text-xl font-bold text-slate-900 dark:text-white">
-            Sign in to your account
-          </h2>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Track all family IPO allotments in one unified dashboard
-          </p>
-        </div>
-
-        {error && (
-          <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl flex items-center gap-2 text-xs text-red-700 dark:text-red-300">
-            <AlertCircle className="w-4 h-4 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        {/* Google One-Tap & OAuth Button */}
-        <div>
-          <GoogleLoginButton text="Sign in with Google" />
-          <div className="relative my-5">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-slate-100 dark:border-slate-800/60" />
-            </div>
-            <div className="relative flex justify-center text-xs">
-              <span className="bg-white dark:bg-[#151C28] px-2 text-slate-400 dark:text-slate-500 uppercase tracking-wider font-semibold text-[10px]">
-                Or with email
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <form className="space-y-4" onSubmit={handleSubmit}>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
-              Email Address
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0E131C] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-1">
-              Password
-            </label>
-            <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="w-full pl-9 pr-3 py-2 text-sm bg-slate-50 dark:bg-[#0E131C] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-white focus:ring-2 focus:ring-blue-500 outline-none transition"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full mt-4 flex items-center justify-center py-2.5 px-4 rounded-xl text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.98] transition disabled:opacity-50 shadow-sm"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Sign In'}
-          </button>
-        </form>
-
-        <div className="text-center text-xs text-slate-600 dark:text-slate-400">
-          Don't have an account?{' '}
-          <Link to="/register" className="font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-500">
+    <AuthLayout
+      title="Welcome back"
+      subtitle="Sign in to track all family IPO allotments in one dashboard"
+      googleText="Sign in with Google"
+      error={error}
+      footer={
+        <>
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="font-semibold text-blue-600 dark:text-blue-400 hover:underline">
             Create an account
           </Link>
+        </>
+      }
+    >
+      <form className="space-y-4" onSubmit={handleSubmit}>
+        <div>
+          <Label htmlFor="login-email">Email Address</Label>
+          <Input
+            id="login-email"
+            type="email"
+            required
+            autoComplete="email"
+            icon={Mail}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@example.com"
+          />
         </div>
-      </div>
-    </div>
+
+        <div>
+          <Label htmlFor="login-password">Password</Label>
+          <Input
+            id="login-password"
+            type={showPassword ? 'text' : 'password'}
+            required
+            autoComplete="current-password"
+            icon={Lock}
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Enter your password"
+            rightElement={
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg transition-colors"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+              >
+                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            }
+          />
+        </div>
+
+        <Button type="submit" variant="gradient" size="lg" fullWidth loading={loading} className="mt-2">
+          Sign In
+        </Button>
+      </form>
+    </AuthLayout>
   );
 };
+
+export default Login;

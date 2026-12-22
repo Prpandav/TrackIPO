@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ShieldCheck,
   Zap,
   Users,
   CheckCircle2,
   Lock,
   ArrowRight,
-  TrendingUp,
   Server,
   Download,
   Sparkles,
@@ -15,288 +13,339 @@ import {
   Check,
   ChevronDown,
   RefreshCw,
-  Clock,
-  ExternalLink,
-  Layers,
-  Flame,
   XCircle,
-  BarChart3,
-  Search,
   Sun,
   Moon,
-  Shield
+  Shield,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 import { useAuth } from '../context/AuthContext';
 import { GoogleLoginButton } from '../components/GoogleLoginButton';
+import { BrandLogo, Card, Badge, Button, buttonClasses, ProgressBar, Avatar } from '../components/ui';
+import { cn } from '../utils/format';
 
 const SAMPLE_IPOS = [
   {
     id: 'swiggy',
     name: 'SWIGGY LIMITED',
-    registrar: 'MUFG Link Intime',
-    registrarTag: 'LINKINTIME',
-    issueType: 'Mainboard Issue',
+    registrar: 'Link Intime',
+    registrarTag: 'Link Intime',
+    issueType: 'Mainboard',
     results: [
-      { name: 'Rahul Sharma (Self)', maskedPan: 'ABCDE••••F', status: 'allotted', shares: '30 Shares (1 Lot)', bid: '₹11,700' },
-      { name: 'Priya Sharma (Spouse)', maskedPan: 'BCDEF••••G', status: 'allotted', shares: '30 Shares (1 Lot)', bid: '₹11,700' },
-      { name: 'Vikram Sharma (Brother)', maskedPan: 'CDEFG••••H', status: 'not_allotted', shares: '0 Shares', bid: 'Refund Initiated' },
-      { name: 'Anita Sharma (Mother)', maskedPan: 'DEFGH••••J', status: 'allotted', shares: '30 Shares (1 Lot)', bid: '₹11,700' },
-    ]
+      { name: 'Rahul Sharma (Self)', maskedPan: 'ABCDE••••F', status: 'allotted', shares: '30 sh · 1 lot', bid: '₹11,700' },
+      { name: 'Priya Sharma (Spouse)', maskedPan: 'BCDEF••••G', status: 'allotted', shares: '30 sh · 1 lot', bid: '₹11,700' },
+      { name: 'Vikram Sharma (Brother)', maskedPan: 'CDEFG••••H', status: 'not_allotted', shares: '0 shares', bid: 'Refund' },
+      { name: 'Anita Sharma (Mother)', maskedPan: 'DEFGH••••J', status: 'allotted', shares: '30 sh · 1 lot', bid: '₹11,700' },
+    ],
   },
   {
     id: 'tatatech',
-    name: 'TATA TECHNOLOGIES LIMITED',
-    registrar: 'KFin Technologies',
-    registrarTag: 'KFINTECH',
-    issueType: 'Mainboard Issue',
+    name: 'TATA TECHNOLOGIES LTD',
+    registrar: 'KFintech',
+    registrarTag: 'KFintech',
+    issueType: 'Mainboard',
     results: [
-      { name: 'Rahul Sharma (Self)', maskedPan: 'ABCDE••••F', status: 'allotted', shares: '30 Shares (1 Lot)', bid: '₹15,000' },
-      { name: 'Priya Sharma (Spouse)', maskedPan: 'BCDEF••••G', status: 'not_allotted', shares: '0 Shares', bid: 'Refund Initiated' },
-      { name: 'Vikram Sharma (Brother)', maskedPan: 'CDEFG••••H', status: 'allotted', shares: '30 Shares (1 Lot)', bid: '₹15,000' },
-      { name: 'Anita Sharma (Mother)', maskedPan: 'DEFGH••••J', status: 'not_allotted', shares: '0 Shares', bid: 'Refund Initiated' },
-    ]
+      { name: 'Rahul Sharma (Self)', maskedPan: 'ABCDE••••F', status: 'allotted', shares: '30 sh · 1 lot', bid: '₹15,000' },
+      { name: 'Priya Sharma (Spouse)', maskedPan: 'BCDEF••••G', status: 'not_allotted', shares: '0 shares', bid: 'Refund' },
+      { name: 'Vikram Sharma (Brother)', maskedPan: 'CDEFG••••H', status: 'allotted', shares: '30 sh · 1 lot', bid: '₹15,000' },
+      { name: 'Anita Sharma (Mother)', maskedPan: 'DEFGH••••J', status: 'not_allotted', shares: '0 shares', bid: 'Refund' },
+    ],
   },
   {
     id: 'vanselectro',
-    name: 'VANS ELECTROENGINEERING LIMITED',
-    registrar: 'Bigshare Services',
-    registrarTag: 'BIGSHARE',
-    issueType: 'SME Platform',
+    name: 'VANS ELECTROENG. LTD',
+    registrar: 'Bigshare',
+    registrarTag: 'Bigshare',
+    issueType: 'SME',
     results: [
-      { name: 'Rahul Sharma (Self)', maskedPan: 'ABCDE••••F', status: 'not_allotted', shares: '0 Shares', bid: 'Refund Initiated' },
-      { name: 'Priya Sharma (Spouse)', maskedPan: 'BCDEF••••G', status: 'allotted', shares: '1,200 Shares (1 Lot)', bid: '₹1,26,000' },
-      { name: 'Vikram Sharma (Brother)', maskedPan: 'CDEFG••••H', status: 'not_allotted', shares: '0 Shares', bid: 'Refund Initiated' },
-      { name: 'Anita Sharma (Mother)', maskedPan: 'DEFGH••••J', status: 'not_allotted', shares: '0 Shares', bid: 'Refund Initiated' },
-    ]
-  }
+      { name: 'Rahul Sharma (Self)', maskedPan: 'ABCDE••••F', status: 'not_allotted', shares: '0 shares', bid: 'Refund' },
+      { name: 'Priya Sharma (Spouse)', maskedPan: 'BCDEF••••G', status: 'allotted', shares: '1,200 sh · 1 lot', bid: '₹1,26,000' },
+      { name: 'Vikram Sharma (Brother)', maskedPan: 'CDEFG••••H', status: 'not_allotted', shares: '0 shares', bid: 'Refund' },
+      { name: 'Anita Sharma (Mother)', maskedPan: 'DEFGH••••J', status: 'not_allotted', shares: '0 shares', bid: 'Refund' },
+    ],
+  },
+];
+
+const REGISTRARS = [
+  {
+    initial: 'K',
+    name: 'KFin Technologies',
+    tone: 'bg-blue-50 text-blue-700 dark:bg-blue-500/15 dark:text-blue-300',
+    description:
+      'Direct AWS API Gateway integration. Covers major issues like Swiggy, LG Electronics, and SME boards with zero CAPTCHAs.',
+    status: '16 Live Issues',
+  },
+  {
+    initial: 'L',
+    name: 'MUFG Link Intime',
+    tone: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300',
+    description:
+      'Direct WebMethod AES-128 token flow. Handles heavy Mainboard issues like Tata Tech, Waaree Energies, and NTPC Green.',
+    status: '6 Live Issues',
+  },
+  {
+    initial: 'B',
+    name: 'Bigshare Services',
+    tone: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300',
+    description:
+      'Direct JSON endpoint (FetchIpodetails). Instant status checks across high-growth SME and industrial issues.',
+    status: '9 Live Issues',
+  },
+];
+
+const FEATURES = [
+  {
+    icon: Users,
+    iconTone: 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400',
+    title: 'Multi-PAN Engine',
+    description: 'Save 15+ family PANs once and check everyone in under 2 seconds.',
+  },
+  {
+    icon: Lock,
+    iconTone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400',
+    title: 'AES-256 Vault',
+    description: 'Encrypted with Fernet keys before storage. Never plain text.',
+  },
+  {
+    icon: Zap,
+    iconTone: 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400',
+    title: 'Zero CAPTCHAs',
+    description: 'Direct registrar APIs skip distorted image grids completely.',
+  },
+  {
+    icon: Server,
+    iconTone: 'bg-cyan-50 text-cyan-600 dark:bg-cyan-500/15 dark:text-cyan-400',
+    title: 'Auto Registrar Sync',
+    description: 'Background jobs refresh IPO lists every 6 hours automatically.',
+  },
+  {
+    icon: Download,
+    iconTone: 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-400',
+    title: 'History & CSV Export',
+    description: 'Permanent audit trail of lots won and refunds, exportable anytime.',
+  },
+  {
+    icon: Smartphone,
+    iconTone: 'bg-indigo-50 text-indigo-600 dark:bg-indigo-500/15 dark:text-indigo-400',
+    title: 'Mobile-First PWA',
+    description: 'Thumb-friendly navigation built for fast checks on your phone.',
+  },
+];
+
+const FAQS = [
+  {
+    q: 'Is TrackIPO really 100% free?',
+    a: 'Yes, completely free forever with no paywalls, subscriptions, or ads for retail investors and family portfolios.',
+  },
+  {
+    q: 'How does it work without CAPTCHAs?',
+    a: 'TrackIPO talks directly to the official public API endpoints that registrars expose for mobile and partner apps, delivering fast responses with zero image grids.',
+  },
+  {
+    q: 'Is storing family PAN cards safe?',
+    a: 'Every PAN is encrypted using Fernet AES-256 before hitting PostgreSQL. PANs are never logged in plain text or shared with third parties.',
+  },
+  {
+    q: 'Which registrars are supported?',
+    a: 'KFin Technologies, MUFG Link Intime, and Bigshare Services — covering over 97% of Mainboard and SME IPOs in India.',
+  },
 ];
 
 export const LandingPage = () => {
-  const { theme, toggleTheme } = useTheme();
+  const { isDark, toggleTheme } = useTheme();
   const { user } = useAuth();
   const [selectedIpoIndex, setSelectedIpoIndex] = useState(0);
   const [isSimulating, setIsSimulating] = useState(false);
   const [simulatedProgress, setSimulatedProgress] = useState(100);
   const [openFaqIndex, setOpenFaqIndex] = useState(0);
+  const timersRef = useRef([]);
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((id) => clearTimeout(id));
+    };
+  }, []);
 
   const activeIpo = SAMPLE_IPOS[selectedIpoIndex];
 
   const handleSimulateCheck = () => {
-    if (isSimulating) return;
+    timersRef.current.forEach((id) => clearTimeout(id));
+    timersRef.current = [];
     setIsSimulating(true);
-    setSimulatedProgress(20);
+    setSimulatedProgress(22);
 
-    setTimeout(() => setSimulatedProgress(60), 300);
-    setTimeout(() => setSimulatedProgress(90), 650);
-    setTimeout(() => {
-      setSimulatedProgress(100);
-      setIsSimulating(false);
-    }, 1000);
+    timersRef.current.push(
+      setTimeout(() => setSimulatedProgress(62), 260),
+      setTimeout(() => setSimulatedProgress(92), 580),
+      setTimeout(() => {
+        setSimulatedProgress(100);
+        setIsSimulating(false);
+      }, 900)
+    );
   };
 
-  const faqs = [
-    {
-      q: 'Is TrackIPO really 100% free with zero paid tiers?',
-      a: 'Yes, completely free. TrackIPO was built as an open, community-first tool for retail IPO investors and family portfolios. There are no paywalls, subscriptions, or credit card requirements.'
-    },
-    {
-      q: 'How does TrackIPO bypass registrar CAPTCHAs legally?',
-      a: 'We do not crack or bypass security systems. Our engine communicates directly with the official public AWS and WebMethod API endpoints that registrars build for their mobile and partner applications, delivering instant zero-delay responses.'
-    },
-    {
-      q: 'Is storing my family PAN cards safe?',
-      a: 'Absolutely. Every PAN is encrypted using military-grade Fernet AES-256 encryption before it ever touches our PostgreSQL database. PANs are never logged in plain text, and your data is never sold or shared with any third party.'
-    },
-    {
-      q: 'Which IPO registrars are currently supported?',
-      a: 'We cover the top 3 Indian registrars: KFin Technologies, MUFG Link Intime, and Bigshare Services. Together, they manage allotment for over 97% of all Mainboard and SME initial public offerings in India.'
-    },
-    {
-      q: 'Do I need to remember a password?',
-      a: 'No! You can sign in with your Google account with a single click. We verify your identity via Google Identity Services, so there are no forgotten passwords or email confirmation delays.'
-    }
-  ];
-
   return (
-    <div className="min-h-screen bg-slate-50/60 dark:bg-[#0E131C] text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white font-sans antialiased overflow-x-hidden transition-colors">
-      {/* Light/Dark Background Mesh & Subtle Grid */}
+    <div className="min-h-[100dvh] bg-canvas-light dark:bg-canvas-dark text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white overflow-x-hidden transition-colors">
+      {/* Ambient Background */}
       <div className="fixed inset-0 pointer-events-none -z-10 overflow-hidden">
-        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[1100px] h-[550px] bg-gradient-to-b from-blue-100/70 via-indigo-50/40 to-transparent dark:from-blue-900/15 dark:via-indigo-950/10 blur-[120px] rounded-full" />
-        <div className="absolute top-[30%] -left-48 w-96 h-96 bg-cyan-100/50 dark:bg-cyan-900/10 blur-[100px] rounded-full" />
-        <div className="absolute top-[60%] -right-48 w-96 h-96 bg-indigo-100/40 dark:bg-indigo-950/15 blur-[120px] rounded-full" />
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#e2e8f050_1px,transparent_1px),linear-gradient(to_bottom,#e2e8f050_1px,transparent_1px)] dark:bg-[linear-gradient(to_right,#1e293b25_1px,transparent_1px),linear-gradient(to_bottom,#1e293b25_1px,transparent_1px)] bg-[size:32px_32px]" />
+        <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[900px] h-[440px] bg-gradient-to-b from-blue-200/60 via-indigo-100/35 to-transparent dark:from-blue-900/20 dark:via-indigo-950/15 blur-[110px] rounded-full" />
+        <div className="absolute inset-0 bg-dot-grid opacity-65" />
       </div>
 
-      {/* Sticky Modern SaaS Navbar */}
-      <header className="sticky top-0 z-50 backdrop-blur-xl bg-white/85 dark:bg-[#0E131C]/90 border-b border-slate-100/80 dark:border-slate-800/40 transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between">
-          <Link to="/" className="flex items-center gap-2 sm:gap-2.5 group shrink-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 p-[1px] shadow-sm shadow-blue-500/20">
-              <div className="w-full h-full bg-white dark:bg-[#151C28] rounded-[10px] flex items-center justify-center">
-                <Flame className="w-4 h-4 text-blue-600 group-hover:scale-110 transition-transform" />
-              </div>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-lg sm:text-xl font-black tracking-tight text-slate-900 dark:text-white">
-                Track<span className="bg-gradient-to-r from-blue-600 to-indigo-600 dark:from-blue-400 dark:to-indigo-400 bg-clip-text text-transparent">IPO</span>
-              </span>
-              <span className="text-[9px] sm:text-[10px] font-mono font-bold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 px-1.5 py-0.5 rounded-full uppercase tracking-wider">
-                Live
-              </span>
-            </div>
+      {/* Compact Mobile-First Sticky Header */}
+      <header className="sticky top-0 z-50 backdrop-blur-xl bg-white/85 dark:bg-canvas-dark/85 border-b border-slate-200/70 dark:border-slate-800/80 pt-[env(safe-area-inset-top)]">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
+          <Link to="/" className="shrink-0">
+            <BrandLogo showBadge size="sm" className="sm:hidden" />
+            <BrandLogo showBadge size="md" className="hidden sm:inline-flex" />
           </Link>
 
-          {/* Desktop Nav Items */}
-          <nav className="hidden md:flex items-center gap-8 text-xs font-semibold text-slate-600 dark:text-slate-400">
-            <a href="#simulator" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">Interactive Demo</a>
-            <a href="#comparison" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">Comparison</a>
+          <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-slate-600 dark:text-slate-400">
+            <a href="#simulator" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">Demo</a>
             <a href="#registrars" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">Registrars</a>
             <a href="#features" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">Features</a>
             <a href="#faq" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">FAQ</a>
           </nav>
 
-          {/* Nav Right CTA */}
-          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-            {/* Quick Dark/Light Toggle Button */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
+              type="button"
               onClick={toggleTheme}
-              className="p-2 rounded-full text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/80 transition-colors"
-              title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} mode`}
+              className="h-9 w-9 inline-flex items-center justify-center rounded-full border border-slate-200/80 dark:border-slate-800 bg-white/95 dark:bg-surface-dark text-slate-600 dark:text-slate-300 active:scale-95 transition"
               aria-label="Toggle theme"
             >
-              {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-slate-600" />}
+              {isDark ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
             </button>
 
             {user ? (
-              <div className="flex items-center gap-2">
-                {user.is_admin && (
-                  <Link
-                    to="/admin"
-                    className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 text-xs font-bold hover:bg-purple-500/20 transition"
-                  >
-                    <Shield className="w-3.5 h-3.5" />
-                    Admin
-                  </Link>
-                )}
-                <Link
-                  to="/ipos"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 transition active:scale-95"
-                >
-                  <span>Open App</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
+              <Link
+                to="/ipos"
+                className={buttonClasses({ variant: 'gradient', size: 'sm', className: 'rounded-full sm:rounded-xl' })}
+              >
+                {user.is_admin && <Shield className="w-3.5 h-3.5 hidden sm:inline" />}
+                <span>Open App</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             ) : (
-              <div className="flex items-center gap-1.5 sm:gap-2">
-                <Link
-                  to="/login"
-                  className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 px-2.5 py-1.5 sm:px-3 sm:py-2 transition"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/register"
-                  className="relative group inline-flex items-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white text-xs font-bold rounded-xl shadow-sm shadow-blue-500/20 transition-all transform active:scale-95 whitespace-nowrap"
-                >
-                  <span>Get Started</span>
-                  <span className="hidden sm:inline">Free</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-                </Link>
-              </div>
+              <Link
+                to="/login"
+                className={buttonClasses({ variant: 'gradient', size: 'sm', className: 'rounded-full sm:rounded-xl' })}
+              >
+                <span>Sign In</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
             )}
           </div>
         </div>
       </header>
 
-      {/* Hero Section */}
-      <section className="relative pt-10 pb-12 sm:pt-20 sm:pb-24">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-5 sm:space-y-6">
-          {/* Live Gateway Pill (Borderless on mobile) */}
-          <div className="inline-flex flex-wrap sm:flex-nowrap items-center justify-center gap-1.5 sm:gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#151C28] text-slate-700 dark:text-slate-300 text-[11px] sm:text-xs font-medium shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 max-w-full">
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping shrink-0" />
-            <span className="text-emerald-700 dark:text-emerald-400 font-bold">Direct Gateway Active:</span>
-            <span className="truncate">Link Intime • KFintech • Bigshare</span>
+      {/* Above-the-Fold Mobile Hero */}
+      <section className="pt-8 pb-10 sm:pt-16 sm:pb-16">
+        <div className="max-w-3xl mx-auto px-4 sm:px-6 text-center space-y-5">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white dark:bg-surface-dark border border-slate-200/90 dark:border-slate-800 shadow-card dark:shadow-none text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+            </span>
+            <span className="text-emerald-700 dark:text-emerald-400">Live Gateways</span>
+            <span className="text-slate-300 dark:text-slate-600">•</span>
+            <span>KFintech • Link Intime • Bigshare</span>
           </div>
 
-          {/* Core Headline */}
-          <h1 className="text-3xl sm:text-5xl lg:text-7xl font-black text-slate-900 dark:text-white tracking-tight leading-[1.15] max-w-4xl mx-auto">
-            Check All Family IPO Allotments in{' '}
+          <h1 className="text-[32px] sm:text-5xl font-black text-slate-900 dark:text-white tracking-tight leading-[1.08]">
+            Check Every Family IPO in{' '}
             <span className="bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 dark:from-blue-400 dark:via-indigo-400 dark:to-cyan-400 bg-clip-text text-transparent">
-              One Single Click.
+              One Tap.
             </span>
           </h1>
 
-          <p className="max-w-2xl mx-auto text-sm sm:text-lg text-slate-600 dark:text-slate-400 font-normal leading-relaxed">
-            Eliminate distorted CAPTCHAs, multiple browser tabs, and midnight registrar crashes. Store family PANs once and check everyone simultaneously in 1.4 seconds.
+          <p className="max-w-xl mx-auto text-[14px] sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
+            No CAPTCHAs, no juggling 10 browser tabs. Save family PANs once in an encrypted vault and check allotments in 1.4 seconds.
           </p>
 
-          {/* Quick CTA Box */}
-          {user ? (
-            <div className="pt-2 max-w-md mx-auto space-y-3">
+          <div className="pt-1 max-w-sm mx-auto space-y-2.5">
+            {user ? (
               <Link
                 to="/ipos"
-                className="w-full py-3.5 px-6 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-blue-500/25 transition-all flex items-center justify-center gap-2 active:scale-95"
+                className={buttonClasses({
+                  variant: 'gradient',
+                  size: 'lg',
+                  fullWidth: true,
+                  className: 'h-[52px] rounded-2xl text-[15px]',
+                })}
               >
                 <span>Open IPO Dashboard</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
-              <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs text-slate-500 dark:text-slate-400 pt-1">
-                <span className="flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Logged in as {user.email}
-                </span>
-              </div>
+            ) : (
+              <>
+                <div className="p-1.5 rounded-2xl bg-white dark:bg-surface-dark border border-slate-200/80 dark:border-slate-800 shadow-card-hover dark:shadow-none">
+                  <GoogleLoginButton text="Continue with Google" />
+                </div>
+                <Link
+                  to="/register"
+                  className={buttonClasses({
+                    variant: 'secondary',
+                    size: 'lg',
+                    fullWidth: true,
+                    className: 'rounded-2xl',
+                  })}
+                >
+                  <span>Create Free Account</span>
+                  <ArrowRight className="w-4 h-4" />
+                </Link>
+              </>
+            )}
+
+            <div className="flex items-center justify-center gap-4 text-[11px] font-medium text-slate-500 dark:text-slate-400 pt-1.5">
+              <span className="inline-flex items-center gap-1">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> Free
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Lock className="w-3.5 h-3.5 text-blue-500" /> AES-256
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Zap className="w-3.5 h-3.5 text-amber-500" /> No CAPTCHA
+              </span>
             </div>
-          ) : (
-            <div className="pt-2 max-w-md mx-auto space-y-3">
-              <div className="p-1.5 rounded-2xl bg-white dark:bg-[#151C28] shadow-md dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60">
-                <GoogleLoginButton text="Sign in instantly with Google" />
-              </div>
-              <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 text-xs text-slate-500 dark:text-slate-400 pt-1">
-                <span className="flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> 100% Free
-                </span>
-                <span className="flex items-center gap-1">
-                  <Lock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" /> AES-256 Vault
-                </span>
-                <span className="flex items-center gap-1">
-                  <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" /> Zero CAPTCHAs
-                </span>
-              </div>
-            </div>
-          )}
+          </div>
         </div>
 
-        {/* Interactive Live Demo Simulator Section (Borderless on Mobile) */}
-        <div id="simulator" className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 mt-10 sm:mt-16">
-          <div className="relative rounded-3xl bg-white dark:bg-[#151C28] shadow-xl shadow-blue-500/5 dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 overflow-hidden">
-            {/* Top Bar with Window Controls & Tabs */}
-            <div className="bg-slate-50/80 dark:bg-[#0E131C]/60 px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-100 dark:border-slate-800/50 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="flex gap-1.5">
-                  <div className="w-3 h-3 rounded-full bg-rose-400" />
-                  <div className="w-3 h-3 rounded-full bg-amber-400" />
-                  <div className="w-3 h-3 rounded-full bg-emerald-400" />
-                </div>
-                <span className="text-xs font-mono font-semibold text-slate-500 dark:text-slate-400">
-                  Interactive Live Simulator
+        {/* Live Simulator Preview (sleek phone-list look on mobile) */}
+        <div id="simulator" className="max-w-4xl mx-auto px-4 sm:px-6 mt-9 sm:mt-14 scroll-mt-20">
+          <Card padding="none" className="rounded-[26px] overflow-hidden shadow-elevated dark:shadow-none">
+            <div className="px-4 py-3 bg-slate-50 dark:bg-canvas-dark/70 border-b border-slate-200/75 dark:border-slate-800 space-y-2.5 sm:space-y-0 sm:flex sm:items-center sm:justify-between sm:gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-2 text-xs font-mono font-bold text-slate-600 dark:text-slate-300">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Live Demo Preview
                 </span>
+                <Badge tone="brand" size="xs" mono uppercase className="sm:hidden">
+                  {activeIpo.issueType}
+                </Badge>
               </div>
 
-              {/* Registrar Selector Tabs */}
-              <div className="flex items-center gap-1 bg-slate-200/60 dark:bg-[#0E131C] p-1 rounded-xl">
+              <div
+                role="tablist"
+                aria-label="Registrar format preview"
+                className="grid grid-cols-3 gap-1 bg-slate-200/70 dark:bg-surface-subtle-dark p-1 rounded-xl"
+              >
                 {SAMPLE_IPOS.map((ipo, idx) => (
                   <button
                     key={ipo.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={selectedIpoIndex === idx}
                     onClick={() => {
                       setSelectedIpoIndex(idx);
                       handleSimulateCheck();
                     }}
-                    className={`px-3 py-1 text-[11px] font-bold rounded-lg transition-all ${
+                    className={cn(
+                      'px-2 py-1.5 text-[11px] font-bold rounded-lg transition-all truncate',
                       selectedIpoIndex === idx
-                        ? 'bg-white dark:bg-[#151C28] text-blue-600 dark:text-blue-400 shadow-sm'
-                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                    }`}
+                        ? 'bg-white dark:bg-surface-dark text-blue-600 dark:text-blue-400 shadow-sm'
+                        : 'text-slate-600 dark:text-slate-400'
+                    )}
                   >
                     {ipo.registrarTag}
                   </button>
@@ -304,429 +353,299 @@ export const LandingPage = () => {
               </div>
             </div>
 
-            {/* Simulator Interactive Body */}
-            <div className="p-5 sm:p-7 space-y-6">
-              {/* Header Info */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-100 dark:border-slate-800/50">
+            <div className="p-4 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
-                  <div className="flex items-center gap-2 mb-1">
-                    <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/40 px-2 py-0.5 rounded">
-                      {activeIpo.issueType}
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Registrar: {activeIpo.registrar}</span>
+                  <div className="hidden sm:flex items-center gap-2 mb-1">
+                    <Badge tone="brand" size="xs" mono uppercase>{activeIpo.issueType}</Badge>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">{activeIpo.registrar}</span>
                   </div>
-                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight">
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white tracking-tight">
                     {activeIpo.name}
-                  </h3>
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 sm:hidden mt-0.5">
+                    Registrar: {activeIpo.registrar}
+                  </p>
                 </div>
 
-                {/* Simulate Check Button */}
-                <button
+                <Button
+                  variant="gradient"
+                  size="md"
                   onClick={handleSimulateCheck}
                   disabled={isSimulating}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-bold shadow-sm shadow-blue-500/20 transition-all disabled:opacity-50"
+                  className="w-full sm:w-auto rounded-xl"
                 >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSimulating ? 'animate-spin' : ''}`} />
-                  {isSimulating ? 'Scanning Gateway...' : 'Simulate 1-Click Check'}
-                </button>
+                  <RefreshCw className={cn('w-3.5 h-3.5', isSimulating && 'animate-spin')} />
+                  <span>{isSimulating ? 'Scanning...' : 'Simulate 1-Tap Check'}</span>
+                </Button>
               </div>
 
-              {/* Animated Progress Bar */}
               {isSimulating && (
-                <div className="space-y-1.5 animate-fadeIn">
-                  <div className="flex justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                    <span>Querying official registrar gateway...</span>
+                <div className="space-y-1.5 animate-fade-in">
+                  <div className="flex justify-between text-[11px] font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                    <span>Querying {activeIpo.registrar}...</span>
                     <span>{simulatedProgress}%</span>
                   </div>
-                  <div className="h-1.5 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                  <ProgressBar value={simulatedProgress} size="sm" />
+                </div>
+              )}
+
+              {/* Compact Native Rows on Mobile, Grid on Desktop */}
+              <div className="rounded-2xl border border-slate-200/75 dark:border-slate-800/80 divide-y divide-slate-100 dark:divide-slate-800/80 sm:border-0 sm:divide-y-0 sm:grid sm:grid-cols-2 lg:grid-cols-4 sm:gap-3 overflow-hidden">
+                {activeIpo.results.map((item) => {
+                  const isAllotted = item.status === 'allotted';
+                  return (
                     <div
-                      className="h-full bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-500 transition-all duration-300"
-                      style={{ width: `${simulatedProgress}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* 4 Mock Family Outcome Cards (Borderless on mobile) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                {activeIpo.results.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className={`p-4 rounded-2xl transition-all duration-300 sm:border ${
-                      isSimulating
-                        ? 'bg-slate-50/50 dark:bg-[#0E131C]/40 sm:border-slate-200 sm:dark:border-slate-800 opacity-60'
-                        : item.status === 'allotted'
-                        ? 'bg-emerald-50/70 dark:bg-emerald-950/30 sm:border-emerald-200/80 sm:dark:border-emerald-800/40 shadow-sm'
-                        : 'bg-slate-50/80 dark:bg-[#0E131C] sm:border-slate-200/60 sm:dark:border-slate-800/40'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between mb-2">
-                      <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 font-medium">
-                        {item.maskedPan}
-                      </span>
-                      {item.status === 'allotted' ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 bg-emerald-100/80 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full">
-                          <Check className="w-3 h-3" /> Allotted
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 bg-slate-200/60 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                          Not Allotted
-                        </span>
+                      key={item.name}
+                      className={cn(
+                        'px-3.5 py-3 flex items-center justify-between gap-2 sm:flex-col sm:items-stretch sm:p-4 sm:rounded-2xl sm:border transition-all',
+                        isSimulating ? 'opacity-50' : 'opacity-100',
+                        isAllotted
+                          ? 'bg-emerald-50/55 dark:bg-emerald-500/10 sm:border-emerald-200/80 sm:dark:border-emerald-500/25'
+                          : 'bg-white dark:bg-canvas-dark/60 sm:bg-slate-50/80 sm:border-slate-200/80 sm:dark:border-slate-800/80'
                       )}
-                    </div>
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Avatar
+                          name={item.name}
+                          maxLength={1}
+                          size="sm"
+                          tone={isAllotted ? 'success' : 'neutral'}
+                          className="sm:hidden"
+                        />
+                        <div className="min-w-0">
+                          <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            {item.name}
+                          </h3>
+                          <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 block">
+                            {item.maskedPan}
+                          </span>
+                        </div>
+                      </div>
 
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white truncate mb-1">
-                      {item.name}
-                    </h4>
-
-                    <div className="text-xs mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800/50 space-y-1">
-                      <div className="flex justify-between text-[11px]">
-                        <span className="text-slate-400 dark:text-slate-500">Allotment</span>
-                        <span className={`font-semibold ${item.status === 'allotted' ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-600 dark:text-slate-400'}`}>
-                          {item.shares}
+                      <div className="text-right shrink-0 sm:text-left sm:mt-3 sm:pt-2.5 sm:border-t sm:border-slate-200/60 sm:dark:border-slate-800/70 sm:flex sm:items-center sm:justify-between">
+                        {isAllotted ? (
+                          <Badge tone="success" size="xs" uppercase>
+                            <Check className="w-3 h-3" /> Allotted
+                          </Badge>
+                        ) : (
+                          <Badge tone="neutral" size="xs" uppercase>
+                            Missed
+                          </Badge>
+                        )}
+                        <span
+                          className={cn(
+                            'block text-[10px] font-mono font-semibold mt-0.5 sm:mt-0 tabular-nums',
+                            isAllotted ? 'text-emerald-700 dark:text-emerald-300' : 'text-slate-400'
+                          )}
+                        >
+                          {isAllotted ? item.shares : item.bid}
                         </span>
                       </div>
-                      <div className="flex justify-between text-[11px]">
-                        <span className="text-slate-400 dark:text-slate-500">Amount</span>
-                        <span className="font-mono text-slate-700 dark:text-slate-300 font-medium">{item.bid}</span>
-                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Status Footer */}
-              <div className="pt-2 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 dark:text-slate-400 gap-2">
-                <span className="flex items-center gap-1.5 font-mono text-[11px]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  Direct JSON payload parsed in 1.4s • Zero CAPTCHAs required
-                </span>
-                <span className="text-[11px] text-slate-400 dark:text-slate-500">
-                  Switch tabs above to preview KFintech, Link Intime & Bigshare formats
-                </span>
+                  );
+                })}
               </div>
             </div>
-          </div>
+          </Card>
         </div>
       </section>
 
-      {/* Comparison: The Old Registrar Nightmare vs TrackIPO */}
-      <section id="comparison" className="py-20 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="text-center max-w-2xl mx-auto space-y-3 mb-14">
-          <span className="text-xs font-mono font-bold tracking-widest uppercase text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 px-3 py-1 rounded-full">
-            Why We Built TrackIPO
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Stop Suffering through Registrar Portals
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            The traditional allotment checking experience is stuck in 2005. Here is how TrackIPO modernizes it.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {/* Old Way (Borderless on mobile) */}
-          <div className="p-6 sm:p-8 rounded-3xl bg-rose-50/50 dark:bg-rose-950/20 sm:border sm:border-rose-200/60 sm:dark:border-rose-900/40 space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/40 flex items-center justify-center text-rose-600 dark:text-rose-400">
-                <XCircle className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-rose-950 dark:text-rose-200">The Old Registrar Way</h3>
-                <p className="text-xs text-rose-700/80 dark:text-rose-400">Manual, stressful, and repetitive</p>
-              </div>
+      {/* Old vs TrackIPO Compact Comparison */}
+      <section className="py-10 sm:py-16 max-w-5xl mx-auto px-4 sm:px-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-5">
+          <Card padding="md" className="rounded-[22px] bg-rose-50/55 dark:bg-rose-500/5 border-rose-200/70 dark:border-rose-500/20 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <XCircle className="w-5 h-5 text-rose-500 shrink-0" />
+              <h2 className="text-sm sm:text-base font-extrabold text-rose-950 dark:text-rose-200">
+                Old Registrar Portals
+              </h2>
             </div>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+              <li>• Typing family PANs one by one from WhatsApp</li>
+              <li>• Broken image CAPTCHAs and 504 timeouts at midnight</li>
+              <li>• Zero history of past allotments or refunds</li>
+            </ul>
+          </Card>
 
-            <ul className="space-y-3.5 text-xs text-slate-700 dark:text-slate-300">
-              <li className="flex items-start gap-2.5">
-                <span className="text-rose-600 dark:text-rose-400 font-bold mt-0.5">✕</span>
-                <span>Typing 10+ family PAN numbers one-by-one from WhatsApp chats or notes</span>
+          <Card padding="md" className="rounded-[22px] border-blue-200/90 dark:border-blue-500/30 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+              <h2 className="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white">
+                The TrackIPO Way
+              </h2>
+            </div>
+            <ul className="space-y-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300">
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                <span>Store family PANs once in an encrypted vault</span>
               </li>
-              <li className="flex items-start gap-2.5">
-                <span className="text-rose-600 dark:text-rose-400 font-bold mt-0.5">✕</span>
-                <span>Solving illegible, distorted image CAPTCHAs that fail repeatedly</span>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                <span>Parallel batch checks in under 2 seconds, zero CAPTCHAs</span>
               </li>
-              <li className="flex items-start gap-2.5">
-                <span className="text-rose-600 dark:text-rose-400 font-bold mt-0.5">✕</span>
-                <span>Suffering through 504 Gateway Timeouts during peak midnight traffic</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <span className="text-rose-600 dark:text-rose-400 font-bold mt-0.5">✕</span>
-                <span>Zero history or audit log of past lot allocations and refunds</span>
+              <li className="flex items-start gap-2">
+                <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+                <span>Permanent history ledger & one-tap CSV export</span>
               </li>
             </ul>
-          </div>
-
-          {/* TrackIPO Way (Borderless on mobile) */}
-          <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-[#151C28] sm:border sm:border-blue-500/30 shadow-lg shadow-blue-500/5 space-y-5">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                <Sparkles className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white">The TrackIPO Way</h3>
-                <p className="text-xs text-blue-600 dark:text-blue-400 font-medium">Instant, automated, and encrypted</p>
-              </div>
-            </div>
-
-            <ul className="space-y-3.5 text-xs text-slate-700 dark:text-slate-300">
-              <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>Store your entire family portfolio once in an AES-256 encrypted vault</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>Zero CAPTCHAs via direct reverse-engineered registrar API connections</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>Parallel batch queries check up to 15 PANs simultaneously in &lt; 2 seconds</span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
-                <span>One-click CSV spreadsheet export for your taxes and portfolio records</span>
-              </li>
-            </ul>
-          </div>
+          </Card>
         </div>
       </section>
 
-      {/* Registrars Coverage Section */}
-      <section id="registrars" className="py-20 bg-white dark:bg-[#0E131C] transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-          <div className="text-center max-w-2xl mx-auto space-y-3">
-            <span className="text-xs font-mono font-bold tracking-widest uppercase text-cyan-700 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/40 px-3 py-1 rounded-full">
-              Registrar Architecture
-            </span>
-            <h2 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-              Direct Gateway to Over 97% of IPOs
+      {/* Registrars — Swipe Carousel on Mobile, 3-col Grid on Desktop */}
+      <section id="registrars" className="py-10 sm:py-16 scroll-mt-16">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 space-y-5">
+          <div className="space-y-1.5 sm:text-center">
+            <Badge tone="cyan" mono uppercase>97%+ IPO Coverage</Badge>
+            <h2 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+              Direct Registrar Gateways
             </h2>
-            <p className="text-sm text-slate-600 dark:text-slate-400">
-              Reverse-engineered direct pipelines eliminate third-party delays and downtime.
-            </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-3xl bg-slate-50/60 dark:bg-[#151C28] sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-4 hover:shadow-md transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-blue-100 dark:bg-blue-950/60 flex items-center justify-center text-blue-700 dark:text-blue-300 font-black text-lg">
-                K
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
-                KFin Technologies
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Direct AWS API Gateway connection. Effortlessly parses major issues like Swiggy, LG Electronics, and SME boards with zero CAPTCHA prompts.
-              </p>
-              <div className="pt-2 flex items-center gap-2 text-xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" /> 16 Live Issues Synced
-              </div>
-            </div>
-
-            <div className="p-6 rounded-3xl bg-slate-50/60 dark:bg-[#151C28] sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-4 hover:shadow-md transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 flex items-center justify-center text-indigo-700 dark:text-indigo-300 font-black text-lg">
-                L
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
-                MUFG Link Intime
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Direct WebMethod AES-128 token authentication. Handles heavy-hitting Mainboard issues like Tata Tech, Waaree Energies, and NTPC Green.
-              </p>
-              <div className="pt-2 flex items-center gap-2 text-xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" /> 6 Live Issues Synced
-              </div>
-            </div>
-
-            <div className="p-6 rounded-3xl bg-slate-50/60 dark:bg-[#151C28] sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-4 hover:shadow-md transition-all group">
-              <div className="w-12 h-12 rounded-2xl bg-cyan-100 dark:bg-cyan-950/60 flex items-center justify-center text-cyan-700 dark:text-cyan-300 font-black text-lg">
-                B
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-cyan-600 dark:group-hover:text-cyan-400 transition-colors">
-                Bigshare Services
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-                Direct JSON endpoint integration (`FetchIpodetails`). Instant allotment queries across SME high-growth and industrial issues with 0 CAPTCHA.
-              </p>
-              <div className="pt-2 flex items-center gap-2 text-xs font-mono text-emerald-700 dark:text-emerald-400 font-semibold">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" /> 9 Live Issues Synced
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Modern Feature Grid (Borderless on mobile) */}
-      <section id="features" className="py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-        <div className="text-center max-w-2xl mx-auto space-y-3">
-          <span className="text-xs font-mono font-bold tracking-widest uppercase text-purple-700 dark:text-purple-300 bg-purple-50 dark:bg-purple-950/40 px-3 py-1 rounded-full">
-            Engineered for Precision
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Everything Built for Serious Retail Investors
-          </h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400">
-            Built from scratch to optimize every phase of your IPO subscription workflow.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="p-7 rounded-3xl bg-white dark:bg-[#151C28] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-3">
-            <Users className="w-8 h-8 text-blue-600 dark:text-blue-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">One-Click Multi-PAN Engine</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Store 1 to 15 family member PANs once. When allotment is finalized, verify every family demat simultaneously in under two seconds.
-            </p>
-          </div>
-
-          <div className="p-7 rounded-3xl bg-white dark:bg-[#151C28] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-3">
-            <Lock className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">AES-256 Fernet Vault</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Every PAN is encrypted with military-grade AES-256 Fernet keys before touching storage. Your family tax IDs are never stored in plain text.
-            </p>
-          </div>
-
-          <div className="p-7 rounded-3xl bg-white dark:bg-[#151C28] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-3">
-            <Zap className="w-8 h-8 text-amber-500 dark:text-amber-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Zero CAPTCHA Friction</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Our direct backend gateways bypass traditional web CAPTCHA forms, allowing rapid automated checks without frustrating image grids.
-            </p>
-          </div>
-
-          <div className="p-7 rounded-3xl bg-white dark:bg-[#151C28] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-3">
-            <Server className="w-8 h-8 text-cyan-600 dark:text-cyan-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Automated Registrar Sync</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Continuous background workers automatically scan registrar servers every 6 hours, detecting newly released allotment lists instantly.
-            </p>
-          </div>
-
-          <div className="p-7 rounded-3xl bg-white dark:bg-[#151C28] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-3">
-            <Download className="w-8 h-8 text-rose-500 dark:text-rose-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Permanent Audit History & CSV</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Keep a clean historical record of past applications, lots won, and refund statuses. Export to CSV for tax and portfolio tracking.
-            </p>
-          </div>
-
-          <div className="p-7 rounded-3xl bg-white dark:bg-[#151C28] shadow-[0_2px_12px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 space-y-3">
-            <Smartphone className="w-8 h-8 text-indigo-600 dark:text-indigo-400" />
-            <h3 className="text-base font-bold text-slate-900 dark:text-white">Mobile-Optimized PWA</h3>
-            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Optimized for smartphone screens with thumb-friendly bottom navigation, card views, and instant reactive status notifications.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Interactive FAQ Accordion (Borderless on mobile) */}
-      <section id="faq" className="py-20 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
-        <div className="text-center space-y-3">
-          <span className="text-xs font-mono font-bold tracking-widest uppercase text-slate-600 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-3 py-1 rounded-full">
-            Clear Answers
-          </span>
-          <h2 className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white tracking-tight">
-            Frequently Asked Questions
-          </h2>
-        </div>
-
-        <div className="space-y-3">
-          {faqs.map((faq, idx) => (
-            <div
-              key={idx}
-              className="rounded-2xl bg-white dark:bg-[#151C28] shadow-[0_2px_10px_rgba(0,0,0,0.03)] dark:shadow-none sm:border sm:border-slate-200/80 sm:dark:border-slate-800/60 overflow-hidden transition-all"
-            >
-              <button
-                onClick={() => setOpenFaqIndex(openFaqIndex === idx ? -1 : idx)}
-                className="w-full p-5 text-left flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition"
+          <div className="flex overflow-x-auto no-scrollbar snap-x snap-mandatory gap-3 -mx-4 px-4 pb-2 md:mx-0 md:px-0 md:grid md:grid-cols-3 md:gap-5">
+            {REGISTRARS.map((reg) => (
+              <Card
+                key={reg.name}
+                padding="md"
+                className="min-w-[82%] sm:min-w-[46%] md:min-w-0 snap-start rounded-[22px] space-y-3 shrink-0 md:shrink"
               >
-                <span className="text-sm font-bold text-slate-900 dark:text-white">{faq.q}</span>
-                <ChevronDown
-                  className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
-                    openFaqIndex === idx ? 'rotate-180 text-blue-600 dark:text-blue-400' : ''
-                  }`}
-                />
-              </button>
-              {openFaqIndex === idx && (
-                <div className="px-5 pb-5 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed border-t border-slate-100 dark:border-slate-800/50 pt-3 animate-fadeIn">
-                  {faq.a}
+                <div className="flex items-center justify-between gap-2">
+                  <div className={cn('w-10 h-10 rounded-xl flex items-center justify-center font-black text-base', reg.tone)}>
+                    {reg.initial}
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-mono font-semibold text-emerald-700 dark:text-emerald-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    {reg.status}
+                  </span>
                 </div>
-              )}
-            </div>
-          ))}
+                <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">{reg.name}</h3>
+                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {reg.description}
+                </p>
+              </Card>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* Bottom CTA Card */}
-      <section className="py-20 max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="relative rounded-3xl p-8 sm:p-14 bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-700 text-white shadow-xl shadow-blue-500/20 text-center space-y-6 overflow-hidden">
-          <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.15),transparent_70%)]" />
-
-          <h2 className="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight max-w-2xl mx-auto">
-            Ready to Check All Family PANs in 1 Click?
+      {/* Compact 2-Column Mobile Feature Grid */}
+      <section id="features" className="py-10 sm:py-16 max-w-6xl mx-auto px-4 sm:px-6 space-y-5 scroll-mt-16">
+        <div className="space-y-1.5 sm:text-center">
+          <Badge tone="purple" mono uppercase>Built for Speed</Badge>
+          <h2 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+            Everything in Your Pocket
           </h2>
+        </div>
 
-          <p className="max-w-xl mx-auto text-xs sm:text-sm text-blue-100">
-            Join hundreds of Indian retail investors who save time every IPO season. 100% free forever.
+        <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
+          {FEATURES.map((feat) => {
+            const Icon = feat.icon;
+            return (
+              <Card key={feat.title} padding="sm" className="sm:p-6 rounded-[20px] space-y-2.5">
+                <div className={cn('w-9 h-9 rounded-xl flex items-center justify-center', feat.iconTone)}>
+                  <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <h3 className="text-[13px] sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
+                  {feat.title}
+                </h3>
+                <p className="text-[11px] sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {feat.description}
+                </p>
+              </Card>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* FAQ */}
+      <section id="faq" className="py-10 sm:py-16 max-w-3xl mx-auto px-4 sm:px-6 space-y-5 scroll-mt-16">
+        <h2 className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight sm:text-center">
+          FAQ
+        </h2>
+
+        <Card padding="none" className="rounded-[22px] divide-y divide-slate-100 dark:divide-slate-800/80 overflow-hidden">
+          {FAQS.map((faq, idx) => {
+            const open = openFaqIndex === idx;
+            return (
+              <div key={faq.q}>
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  onClick={() => setOpenFaqIndex(open ? -1 : idx)}
+                  className="w-full px-4 py-4 text-left flex items-center justify-between gap-3 active:bg-slate-50 dark:active:bg-slate-800/40 transition-colors"
+                >
+                  <span className="text-sm font-bold text-slate-900 dark:text-white">{faq.q}</span>
+                  <ChevronDown
+                    className={cn(
+                      'w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200',
+                      open && 'rotate-180 text-blue-600 dark:text-blue-400'
+                    )}
+                  />
+                </button>
+                {open && (
+                  <div className="px-4 pb-4 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed animate-fade-in">
+                    {faq.a}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </Card>
+      </section>
+
+      {/* Bottom CTA */}
+      <section className="py-10 sm:py-16 max-w-4xl mx-auto px-4 sm:px-6">
+        <div className="rounded-[28px] p-7 sm:p-12 bg-gradient-to-br from-blue-600 via-indigo-600 to-blue-700 text-white shadow-elevated text-center space-y-5">
+          <h2 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
+            Check All Family PANs in One Tap
+          </h2>
+          <p className="text-xs sm:text-sm text-blue-100 max-w-md mx-auto">
+            Free forever. Zero setup fees. Instant access from your phone.
           </p>
-
-          <div className="pt-2 max-w-sm mx-auto space-y-3">
+          <div className="max-w-xs mx-auto space-y-2.5">
             {user ? (
               <Link
                 to="/ipos"
-                className="w-full py-3.5 px-6 rounded-2xl bg-white text-blue-900 hover:bg-blue-50 font-black text-sm shadow-lg transition flex items-center justify-center gap-2 active:scale-95"
+                className={buttonClasses({
+                  variant: 'secondary',
+                  size: 'lg',
+                  fullWidth: true,
+                  className: 'rounded-2xl bg-white text-blue-900 hover:bg-blue-50 border-0 shadow-lg dark:bg-white dark:text-blue-900 font-bold',
+                })}
               >
-                <span>Launch TrackIPO Dashboard</span>
+                <span>Open Dashboard</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             ) : (
-              <div className="space-y-2.5">
-                <div className="bg-white dark:bg-[#151C28] p-1.5 rounded-2xl shadow-xl">
-                  <GoogleLoginButton text="Sign up with Google" />
-                </div>
-                <div>
-                  <Link
-                    to="/register"
-                    className="inline-flex items-center gap-1.5 text-xs text-white/90 hover:text-white font-semibold underline underline-offset-4 transition"
-                  >
-                    <span>Or register with email</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </Link>
-                </div>
-              </div>
+              <Link
+                to="/register"
+                className={buttonClasses({
+                  variant: 'secondary',
+                  size: 'lg',
+                  fullWidth: true,
+                  className: 'rounded-2xl bg-white text-blue-900 hover:bg-blue-50 border-0 shadow-lg dark:bg-white dark:text-blue-900 font-bold',
+                })}
+              >
+                <span>Get Started Free</span>
+                <ArrowRight className="w-4 h-4" />
+              </Link>
             )}
-            <div className="text-[11px] text-blue-100">
-              No credit card • No setup fees • Instant access
-            </div>
           </div>
         </div>
       </section>
 
-      {/* Modern Clean Footer */}
-      <footer className="border-t border-slate-200/60 dark:border-slate-800/40 bg-white dark:bg-[#0E131C] py-12 text-slate-500 dark:text-slate-400 text-xs transition-colors">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-6">
-          <div className="flex items-center gap-2.5">
-            <div className="w-7 h-7 rounded-xl bg-blue-600 flex items-center justify-center text-white font-black text-xs">
-              T
-            </div>
-            <span className="font-bold text-slate-900 dark:text-white text-sm">TrackIPO</span>
-            <span className="text-slate-400 dark:text-slate-500">— Direct Multi-PAN Allotment Platform</span>
-          </div>
-
-          <div className="flex items-center gap-6 text-slate-600 dark:text-slate-400">
-            <a href="#simulator" className="hover:text-blue-600 dark:hover:text-blue-400 transition">Simulator</a>
-            <a href="#registrars" className="hover:text-blue-600 dark:hover:text-blue-400 transition">Registrars</a>
-            <a href="#features" className="hover:text-blue-600 dark:hover:text-blue-400 transition">Features</a>
-            {user ? (
-              <Link to="/ipos" className="hover:text-blue-600 dark:hover:text-blue-400 transition">App</Link>
-            ) : (
-              <Link to="/login" className="hover:text-blue-600 dark:hover:text-blue-400 transition">Sign In</Link>
-            )}
-          </div>
-
-          <div className="text-[11px] text-slate-400 dark:text-slate-500">
-            Powered by FastAPI • Neon PostgreSQL • React
+      {/* Minimal Footer */}
+      <footer className="border-t border-slate-200/70 dark:border-slate-800/80 py-8 pb-[max(2rem,env(safe-area-inset-bottom))] text-xs text-slate-500 dark:text-slate-400">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <BrandLogo size="sm" />
+          <div className="flex items-center gap-5 font-medium">
+            <a href="#simulator" className="hover:text-blue-600 dark:hover:text-blue-400">Demo</a>
+            <a href="#registrars" className="hover:text-blue-600 dark:hover:text-blue-400">Registrars</a>
+            <a href="#faq" className="hover:text-blue-600 dark:hover:text-blue-400">FAQ</a>
+            <Link to={user ? '/ipos' : '/login'} className="hover:text-blue-600 dark:hover:text-blue-400">
+              {user ? 'App' : 'Sign In'}
+            </Link>
           </div>
         </div>
       </footer>
