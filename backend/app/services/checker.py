@@ -1,41 +1,52 @@
 """
-Checker service — runs allotment check jobs in background
+Checker service — runs allotment check jobs in background.
+Uses short-lived DB sessions so pooled connections are never held open
+during external registrar HTTP requests or inter-check sleeps.
 """
 import asyncio
 import logging
 from datetime import datetime, timezone
 
-from app.db.session import AsyncSessionLocal
-from app.db.models import PanIpoLink, AllotmentResult, CheckJob, Member, IPO
-from app.core.security import decrypt_pan
-from app.scrapers import get_scraper
 from sqlalchemy import select, and_
+
+from app.core.security import decrypt_pan, mask_pan_last4
+from app.db.models import PanIpoLink, AllotmentResult, CheckJob, Member, IPO, User
+from app.db.session import AsyncSessionLocal
+from app.scrapers import get_scraper
+from app.services.email import send_allotment_notification
 
 logger = logging.getLogger(__name__)
 
 
-async def run_check_job(job_id: str, ipo_id: str, user_id: str):
-    """
-    Background task: check allotment for all linked PANs for a user+IPO.
-    Runs outside the request lifecycle — uses its own DB session.
-    """
+async def _mark_job_failed(job_id: str):
     async with AsyncSessionLocal() as db:
-        try:
-            # Mark job as running
-            job_result = await db.execute(select(CheckJob).where(CheckJob.id == job_id))
-            job = job_result.scalar_one_or_none()
+        job = (await db.execute(select(CheckJob).where(CheckJob.id == job_id))).scalar_one_or_none()
+        if job:
+            job.status = "failed"
+            job.completed_at = datetime.now(timezone.utc)
+            await db.commit()
+
+
+async def run_check_job(job_id: str, ipo_id: str, user_id: str):
+    """Background task: check allotment for all active linked PANs for a user+IPO."""
+    try:
+        # 1. Load job, IPO, and active linked members in a short-lived session
+        async with AsyncSessionLocal() as db:
+            job = (await db.execute(select(CheckJob).where(CheckJob.id == job_id))).scalar_one_or_none()
             if not job:
+                return
+
+            ipo = (await db.execute(select(IPO).where(IPO.id == ipo_id))).scalar_one_or_none()
+            if not ipo:
+                logger.warning("Job %s aborted: IPO %s no longer exists", job_id, ipo_id)
+                job.status = "failed"
+                job.completed_at = datetime.now(timezone.utc)
+                await db.commit()
                 return
 
             job.status = "running"
             job.started_at = datetime.now(timezone.utc)
-            await db.commit()
 
-            # Get IPO info (need registrar + company code)
-            ipo_result = await db.execute(select(IPO).where(IPO.id == ipo_id))
-            ipo = ipo_result.scalar_one()
-
-            # Get all links for this user + IPO
             links_result = await db.execute(
                 select(PanIpoLink, Member, AllotmentResult)
                 .join(Member, PanIpoLink.member_id == Member.id)
@@ -44,89 +55,126 @@ async def run_check_job(job_id: str, ipo_id: str, user_id: str):
                     and_(
                         PanIpoLink.ipo_id == ipo_id,
                         PanIpoLink.user_id == user_id,
+                        Member.is_active == True,
                     )
                 )
             )
-            rows = links_result.all()
+            items = [
+                {
+                    "result_id": row.AllotmentResult.id,
+                    "member_id": row.Member.id,
+                    "member_name": row.Member.name,
+                    "pan_masked": mask_pan_last4(row.Member.pan_last4),
+                    "pan_encrypted": row.Member.pan_encrypted,
+                }
+                for row in links_result.all()
+            ]
+            # Keep total_pans accurate if soft-deleted members were excluded
+            job.total_pans = len(items)
 
-            scraper = get_scraper(ipo.registrar)
-
-            for row in rows:
-                link: PanIpoLink = row.PanIpoLink
-                member: Member = row.Member
-                result: AllotmentResult = row.AllotmentResult
-
-                # Mark as checking
-                result.status = "checking"
-                await db.commit()
-
-                try:
-                    pan = decrypt_pan(member.pan_encrypted)
-                    check_result = await scraper.check(
-                        pan=pan,
-                        company_code=ipo.registrar_company_code or "",
-                    )
-
-                    result.status = check_result["status"]
-                    result.lots_allotted = check_result.get("lots")
-                    result.shares_allotted = check_result.get("shares")
-                    result.check_method = check_result.get("method")
-                    result.error_message = check_result.get("error")
-                    result.checked_at = datetime.now(timezone.utc)
-
-                except Exception as e:
-                    logger.error(f"Check failed for member {member.id}: {e}")
-                    result.status = "manual_required"
-                    result.error_message = str(e)
-                    result.retry_count += 1
-
-                await db.commit()
-
-                # Update job progress
-                job.checked_pans += 1
-                if result.status == "allotted":
-                    job.allotted_count += 1
-                elif result.status == "not_allotted":
-                    job.not_allotted_count += 1
-                elif result.status in ("manual_required", "failed"):
-                    job.manual_count += 1
-                await db.commit()
-
-                # Polite delay between checks (avoid rate limiting)
-                await asyncio.sleep(2)
-
-            # Mark job complete
-            job.status = "completed"
-            job.completed_at = datetime.now(timezone.utc)
+            ipo_name = ipo.name
+            ipo_registrar = ipo.registrar
+            company_code = ipo.registrar_company_code or ""
             await db.commit()
 
-            logger.info(f"Job {job_id} completed: {job.allotted_count} allotted, "
-                        f"{job.not_allotted_count} not allotted, {job.manual_count} manual")
+        scraper = get_scraper(ipo_registrar)
+        summary_items = []
 
-            # Dispatch notification if user opted in
+        # 2. Check each PAN without holding a DB connection across I/O
+        for idx, item in enumerate(items):
+            async with AsyncSessionLocal() as db:
+                result = (
+                    await db.execute(select(AllotmentResult).where(AllotmentResult.id == item["result_id"]))
+                ).scalar_one_or_none()
+                if result:
+                    result.status = "checking"
+                    await db.commit()
+
             try:
-                from app.db.models import User
-                from app.services.email import send_allotment_notification
-                user_res = await db.execute(select(User).where(User.id == user_id))
-                user = user_res.scalar_one_or_none()
-                if user and user.email_notifications and user.email:
-                    summary_items = []
-                    for row in rows:
-                        summary_items.append({
-                            "member_name": row.Member.name,
-                            "pan_masked": "XXXXX" + row.Member.pan_last4,
-                            "status": row.AllotmentResult.status,
-                            "lots_allotted": row.AllotmentResult.lots_allotted,
-                        })
-                    await send_allotment_notification(user.email, ipo.name, summary_items)
-            except Exception as notify_err:
-                logger.error(f"Failed to dispatch job notification email: {notify_err}")
+                pan = decrypt_pan(item["pan_encrypted"])
+                check_result = await scraper.check(pan=pan, company_code=company_code)
+                status_val = check_result["status"]
+                lots_val = check_result.get("lots")
+                shares_val = check_result.get("shares")
+                method_val = check_result.get("method")
+                error_val = check_result.get("error")
+                checked_at = datetime.now(timezone.utc)
+                inc_retry = False
+            except Exception as e:
+                logger.error("Check failed for member %s: %s", item["member_id"], e)
+                status_val = "manual_required"
+                lots_val = None
+                shares_val = None
+                method_val = None
+                error_val = str(e)
+                checked_at = None
+                inc_retry = True
 
-        except Exception as e:
-            logger.error(f"Job {job_id} failed with error: {e}")
-            async with AsyncSessionLocal() as db2:
-                job_result = await db2.execute(select(CheckJob).where(CheckJob.id == job_id))
-                job = job_result.scalar_one_or_none()
+            async with AsyncSessionLocal() as db:
+                result = (
+                    await db.execute(select(AllotmentResult).where(AllotmentResult.id == item["result_id"]))
+                ).scalar_one_or_none()
+                if result:
+                    result.status = status_val
+                    result.lots_allotted = lots_val
+                    result.shares_allotted = shares_val
+                    result.check_method = method_val
+                    result.error_message = error_val
+                    if checked_at:
+                        result.checked_at = checked_at
+                    if inc_retry:
+                        result.retry_count += 1
+
+                job = (await db.execute(select(CheckJob).where(CheckJob.id == job_id))).scalar_one_or_none()
                 if job:
-                    job.status = "failed"
-                    await db2.commit()
+                    job.checked_pans += 1
+                    if status_val == "allotted":
+                        job.allotted_count += 1
+                    elif status_val == "not_allotted":
+                        job.not_allotted_count += 1
+                    elif status_val in ("manual_required", "failed"):
+                        job.manual_count += 1
+                await db.commit()
+
+            summary_items.append({
+                "member_name": item["member_name"],
+                "pan_masked": item["pan_masked"],
+                "status": status_val,
+                "lots_allotted": lots_val,
+            })
+
+            # Polite delay between registrar requests (skip after final PAN)
+            if idx < len(items) - 1:
+                await asyncio.sleep(2)
+
+        # 3. Mark job complete and read notification preference
+        notify_email = None
+        async with AsyncSessionLocal() as db:
+            job = (await db.execute(select(CheckJob).where(CheckJob.id == job_id))).scalar_one_or_none()
+            if job:
+                job.status = "completed"
+                job.completed_at = datetime.now(timezone.utc)
+                logger.info(
+                    "Job %s completed: %d allotted, %d not allotted, %d manual",
+                    job_id,
+                    job.allotted_count,
+                    job.not_allotted_count,
+                    job.manual_count,
+                )
+
+            user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+            if user and user.email_notifications and user.email:
+                notify_email = user.email
+
+            await db.commit()
+
+        # 4. Dispatch email outside the DB session
+        if notify_email and summary_items:
+            try:
+                await send_allotment_notification(notify_email, ipo_name, summary_items)
+            except Exception as notify_err:
+                logger.error("Failed to dispatch job notification email: %s", notify_err)
+
+    except Exception as e:
+        logger.error("Job %s failed with error: %s", job_id, e)
+        await _mark_job_failed(job_id)

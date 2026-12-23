@@ -1,12 +1,6 @@
 """
 MUFG Link Intime Allotment Scraper (Production)
 Endpoint: https://in.mpms.mufg.com/Initial_Offer/public-issues.html
-
-Direct API Reverse-Engineered:
-1. Calls /Initial_Offer/IPO.aspx/generateToken
-2. Encrypts token with AES-128-CBC (key: '8080808080808080')
-3. Calls /Initial_Offer/IPO.aspx/SearchOnPan with clientid + PAN + encrypted token
-4. Parses XML response (<NewDataSet>) to determine Allotted / Not Allotted / Shares
 """
 import base64
 import logging
@@ -16,6 +10,8 @@ from typing import Dict, Any, List
 import httpx
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+from app.scrapers.helpers import manual_result, outcome_result
 
 logger = logging.getLogger(__name__)
 
@@ -31,10 +27,7 @@ HEADERS = {
 
 
 def _encrypt_token(raw_token: str) -> str:
-    """
-    Encrypts the token using Link Intime's AES-128-CBC scheme.
-    Key and IV are fixed in client JS as '8080808080808080'.
-    """
+    """Encrypts the token using Link Intime's AES-128-CBC scheme (public client parameter)."""
     key = b"8080808080808080"
     iv = b"8080808080808080"
     padder = padding.PKCS7(128).padder()
@@ -64,7 +57,7 @@ class LinkIntimeScraper:
                         if cid and cname:
                             companies.append({"id": cid, "name": cname})
                 except Exception as e:
-                    logger.error(f"Failed to parse Link Intime companies XML: {e}")
+                    logger.error("Failed to parse Link Intime companies XML: %s", e)
             return companies
 
     async def check(self, pan: str, company_code: str) -> Dict[str, Any]:
@@ -73,10 +66,8 @@ class LinkIntimeScraper:
 
         try:
             async with httpx.AsyncClient(headers=HEADERS, follow_redirects=True, timeout=25) as client:
-                # Step 1: Establish session cookies
                 await client.get(f"{BASE_URL}/public-issues.html")
 
-                # Step 2: Request token
                 tok_resp = await client.post(f"{BASE_URL}/IPO.aspx/generateToken", json={})
                 raw_token = tok_resp.json().get("d", "")
                 if not raw_token:
@@ -84,7 +75,6 @@ class LinkIntimeScraper:
 
                 encrypted_token = _encrypt_token(raw_token)
 
-                # Step 3: Search on PAN
                 payload = {
                     "clientid": str(company_code),
                     "PAN": pan_clean,
@@ -95,63 +85,29 @@ class LinkIntimeScraper:
 
                 search_resp = await client.post(f"{BASE_URL}/IPO.aspx/SearchOnPan", json=payload)
                 xml_data = search_resp.json().get("d", "")
-
                 return self._parse_xml_response(xml_data)
 
         except Exception as e:
-            logger.error(f"Link Intime check error for PAN {pan_clean[:5]}...: {e}")
-            return {
-                "success": False,
-                "status": "manual_required",
-                "lots": None,
-                "shares": None,
-                "method": "manual",
-                "error": str(e),
-            }
+            logger.error("Link Intime check error for PAN %s...: %s", pan_clean[:5], e)
+            return manual_result("manual", str(e))
 
     def _parse_xml_response(self, xml_str: str) -> Dict[str, Any]:
-        """
-        Parses Link Intime NewDataSet XML:
-        - If <NewDataSet /> or empty Table -> not allotted (or not applied)
-        - If <ALLOT> > 0 -> allotted with shares
-        """
+        """Parse Link Intime NewDataSet XML."""
         if not xml_str or "<NewDataSet />" in xml_str or "<NewDataSet/>" in xml_str:
-            return {
-                "success": True,
-                "status": "not_allotted",
-                "lots": 0,
-                "shares": 0,
-                "method": "http_post",
-                "error": None,
-            }
+            return outcome_result(0, "http_post", include_applicant_fields=False)
 
         try:
             root = ET.fromstring(xml_str)
 
-            # Check for error table Table1
             table1 = root.find("Table1")
             if table1 is not None:
                 err_msg = table1.findtext("Msg", "").strip()
                 if err_msg and "invalid" in err_msg.lower():
-                    return {
-                        "success": True,
-                        "status": "not_allotted",
-                        "lots": 0,
-                        "shares": 0,
-                        "method": "http_post",
-                        "error": None,
-                    }
+                    return outcome_result(0, "http_post", include_applicant_fields=False)
 
             tables = root.findall("Table")
             if not tables:
-                return {
-                    "success": True,
-                    "status": "not_allotted",
-                    "lots": 0,
-                    "shares": 0,
-                    "method": "http_post",
-                    "error": None,
-                }
+                return outcome_result(0, "http_post", include_applicant_fields=False)
 
             total_shares = 0
             applicant_name = None
@@ -162,34 +118,8 @@ class LinkIntimeScraper:
                 if not applicant_name:
                     applicant_name = table.findtext("NAME1", "").strip() or None
 
-            if total_shares > 0:
-                return {
-                    "success": True,
-                    "status": "allotted",
-                    "lots": 1,
-                    "shares": total_shares,
-                    "applicant_name": applicant_name,
-                    "method": "http_post",
-                    "error": None,
-                }
-            else:
-                return {
-                    "success": True,
-                    "status": "not_allotted",
-                    "lots": 0,
-                    "shares": 0,
-                    "applicant_name": applicant_name,
-                    "method": "http_post",
-                    "error": None,
-                }
+            return outcome_result(total_shares, "http_post", applicant_name=applicant_name)
 
         except Exception as e:
-            logger.warning(f"Failed to parse XML response '{xml_str}': {e}")
-            return {
-                "success": False,
-                "status": "manual_required",
-                "lots": None,
-                "shares": None,
-                "method": "manual",
-                "error": "Could not parse registrar response.",
-            }
+            logger.warning("Failed to parse XML response '%s': %s", xml_str, e)
+            return manual_result("manual", "Could not parse registrar response.")

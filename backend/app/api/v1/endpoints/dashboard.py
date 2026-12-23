@@ -4,14 +4,15 @@ Dashboard & History endpoints
 import io
 import csv
 from uuid import UUID
-from datetime import date, timedelta
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func, and_, or_, desc
+from sqlalchemy import select, func, and_, desc
 
 from app.core.dependencies import get_current_user
+from app.core.security import mask_pan_last4
 from app.db.session import get_db
+from app.db.queries import active_ipo_filter
 from app.db.models import User, IPO, Member, PanIpoLink, AllotmentResult
 from app.schemas.dashboard import (
     DashboardResponse,
@@ -24,18 +25,33 @@ from app.schemas.dashboard import (
 router = APIRouter()
 
 
+def _to_result_detail(row) -> ResultDetail:
+    return ResultDetail(
+        result_id=str(row.AllotmentResult.id),
+        ipo_id=str(row.IPO.id),
+        ipo_name=row.IPO.short_name,
+        member_id=str(row.Member.id),
+        member_name=row.Member.name,
+        pan_masked=mask_pan_last4(row.Member.pan_last4),
+        status=row.AllotmentResult.status,
+        lots_allotted=row.AllotmentResult.lots_allotted,
+        shares_allotted=row.AllotmentResult.shares_allotted,
+        check_method=row.AllotmentResult.check_method,
+        checked_at=row.AllotmentResult.checked_at,
+    )
+
+
 @router.get("", response_model=DashboardResponse)
 async def get_dashboard(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Retrieve summarized statistics, active IPOs, and latest allotment outcomes."""
-    # Summary status counts
-    summary_query = select(
-        AllotmentResult.status,
-        func.count(AllotmentResult.id)
-    ).where(AllotmentResult.user_id == current_user.id).group_by(AllotmentResult.status)
-
+    summary_query = (
+        select(AllotmentResult.status, func.count(AllotmentResult.id))
+        .where(AllotmentResult.user_id == current_user.id)
+        .group_by(AllotmentResult.status)
+    )
     status_counts = dict((await db.execute(summary_query)).all())
     total_checks = sum(status_counts.values())
 
@@ -48,46 +64,39 @@ async def get_dashboard(
     )
 
     # Active / Recent IPOs (exclude expired)
-    today = date.today()
-    listing_cutoff = today - timedelta(days=1)
-    allotment_cutoff = today - timedelta(days=2)
-
-    not_expired = and_(
-        IPO.is_active == True,
-        IPO.status != "archived",
-        or_(
-            and_(IPO.listing_date.isnot(None), IPO.listing_date >= listing_cutoff),
-            and_(
-                IPO.listing_date.is_(None),
-                or_(IPO.allotment_date.is_(None), IPO.allotment_date >= allotment_cutoff),
-            ),
-        ),
-    )
-
     ipos_res = await db.execute(
-        select(IPO).where(not_expired).order_by(IPO.allotment_date.desc().nullslast()).limit(6)
+        select(IPO).where(active_ipo_filter()).order_by(IPO.allotment_date.desc().nullslast()).limit(6)
     )
     ipos = ipos_res.scalars().all()
 
-    active_items = []
-    for ipo in ipos:
-        count_res = await db.execute(
-            select(func.count(PanIpoLink.id)).where(
-                and_(PanIpoLink.ipo_id == ipo.id, PanIpoLink.user_id == current_user.id)
+    # Single GROUP BY query to avoid N+1 counts
+    linked_counts: dict = {}
+    if ipos:
+        ipo_ids = [ipo.id for ipo in ipos]
+        counts_res = await db.execute(
+            select(PanIpoLink.ipo_id, func.count(PanIpoLink.id))
+            .where(
+                and_(
+                    PanIpoLink.user_id == current_user.id,
+                    PanIpoLink.ipo_id.in_(ipo_ids),
+                )
             )
+            .group_by(PanIpoLink.ipo_id)
         )
-        linked_cnt = count_res.scalar() or 0
-        active_items.append(
-            ActiveIpoItem(
-                id=str(ipo.id),
-                name=ipo.name,
-                short_name=ipo.short_name,
-                registrar=ipo.registrar,
-                allotment_date=ipo.allotment_date,
-                status=ipo.status,
-                linked_members_count=linked_cnt,
-            )
+        linked_counts = dict(counts_res.all())
+
+    active_items = [
+        ActiveIpoItem(
+            id=str(ipo.id),
+            name=ipo.name,
+            short_name=ipo.short_name,
+            registrar=ipo.registrar,
+            allotment_date=ipo.allotment_date,
+            status=ipo.status,
+            linked_members_count=linked_counts.get(ipo.id, 0),
         )
+        for ipo in ipos
+    ]
 
     # Latest 10 results
     latest_query = (
@@ -100,27 +109,10 @@ async def get_dashboard(
     )
     latest_rows = (await db.execute(latest_query)).all()
 
-    latest_results = [
-        ResultDetail(
-            result_id=str(r.AllotmentResult.id),
-            ipo_id=str(r.IPO.id),
-            ipo_name=r.IPO.short_name,
-            member_id=str(r.Member.id),
-            member_name=r.Member.name,
-            pan_masked="XXXXX" + r.Member.pan_last4,
-            status=r.AllotmentResult.status,
-            lots_allotted=r.AllotmentResult.lots_allotted,
-            shares_allotted=r.AllotmentResult.shares_allotted,
-            check_method=r.AllotmentResult.check_method,
-            checked_at=r.AllotmentResult.checked_at,
-        )
-        for r in latest_rows
-    ]
-
     return DashboardResponse(
         summary=summary,
         active_ipos=active_items,
-        latest_results=latest_results,
+        latest_results=[_to_result_detail(r) for r in latest_rows],
     )
 
 
@@ -144,11 +136,9 @@ async def get_history(
     if status:
         filters.append(AllotmentResult.status == status)
 
-    # Count total matching
     count_query = select(func.count(AllotmentResult.id)).where(and_(*filters))
     total = (await db.execute(count_query)).scalar() or 0
 
-    # Paginated rows
     offset = (page - 1) * per_page
     query = (
         select(AllotmentResult, Member, IPO)
@@ -161,28 +151,11 @@ async def get_history(
     )
     rows = (await db.execute(query)).all()
 
-    results = [
-        ResultDetail(
-            result_id=str(r.AllotmentResult.id),
-            ipo_id=str(r.IPO.id),
-            ipo_name=r.IPO.short_name,
-            member_id=str(r.Member.id),
-            member_name=r.Member.name,
-            pan_masked="XXXXX" + r.Member.pan_last4,
-            status=r.AllotmentResult.status,
-            lots_allotted=r.AllotmentResult.lots_allotted,
-            shares_allotted=r.AllotmentResult.shares_allotted,
-            check_method=r.AllotmentResult.check_method,
-            checked_at=r.AllotmentResult.checked_at,
-        )
-        for r in rows
-    ]
-
     return HistoryResponse(
         total=total,
         page=page,
         per_page=per_page,
-        results=results,
+        results=[_to_result_detail(r) for r in rows],
     )
 
 
@@ -210,16 +183,15 @@ async def export_history_csv(
             r.IPO.name,
             r.IPO.registrar,
             r.Member.name,
-            "XXXXX" + r.Member.pan_last4,
+            mask_pan_last4(r.Member.pan_last4),
             r.AllotmentResult.status,
             r.AllotmentResult.lots_allotted or "",
             r.AllotmentResult.shares_allotted or "",
             r.AllotmentResult.checked_at.isoformat() if r.AllotmentResult.checked_at else "",
         ])
 
-    csv_data = output.getvalue()
     return Response(
-        content=csv_data,
+        content=output.getvalue(),
         media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="autoipo_history.csv"'},
+        headers={"Content-Disposition": 'attachment; filename="trackipo_history.csv"'},
     )

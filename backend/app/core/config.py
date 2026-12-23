@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     BREVO_SMTP_USER: str = ""
     BREVO_SMTP_PASSWORD: str = ""
     FROM_EMAIL: str = "noreply@autoipo.app"
-    FROM_NAME: str = "AutoIPO"
+    FROM_NAME: str = "TrackIPO"
 
     # Admin
     ADMIN_EMAIL: str = ""

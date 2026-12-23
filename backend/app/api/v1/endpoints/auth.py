@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.limiter import limiter
-from app.core.security import hash_password, verify_password, create_access_token, validate_pan
+from app.core.security import hash_password, verify_password, create_access_token
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.db.models import User

@@ -1,6 +1,6 @@
 from uuid import UUID
 from datetime import datetime
-from typing import Optional, Union
+from typing import Union
 from pydantic import BaseModel, EmailStr, field_validator
 
 

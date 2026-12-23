@@ -4,11 +4,11 @@ IPO endpoints — list IPOs, link/unlink members
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
-from datetime import date, timedelta
-from sqlalchemy import select, and_, or_, delete
+from sqlalchemy import select, and_, delete, func
 
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
+from app.db.queries import active_ipo_filter
 from app.db.models import IPO, PanIpoLink, Member, AllotmentResult, User
 from app.schemas.ipos import IpoResponse, LinkMembersRequest
 from app.scrapers.gmp import gmp_scraper
@@ -22,24 +22,8 @@ async def list_ipos(
     db: AsyncSession = Depends(get_db),
 ):
     """List all active/upcoming IPOs, automatically filtering out expired ones."""
-    today = date.today()
-    listing_cutoff = today - timedelta(days=1)
-    allotment_cutoff = today - timedelta(days=2)
-
-    not_expired = and_(
-        IPO.is_active == True,
-        IPO.status != "archived",
-        or_(
-            and_(IPO.listing_date.isnot(None), IPO.listing_date >= listing_cutoff),
-            and_(
-                IPO.listing_date.is_(None),
-                or_(IPO.allotment_date.is_(None), IPO.allotment_date >= allotment_cutoff),
-            ),
-        ),
-    )
-
     result = await db.execute(
-        select(IPO).where(not_expired).order_by(IPO.allotment_date.desc().nullslast())
+        select(IPO).where(active_ipo_filter()).order_by(IPO.allotment_date.desc().nullslast())
     )
     ipos = result.scalars().all()
 
@@ -53,12 +37,35 @@ async def list_ipos(
         key = str(row.ipo_id)
         linked_map.setdefault(key, []).append(str(row.member_id))
 
+    # Single GROUP BY query for user's allotment outcome counts per IPO
+    outcomes_result = await db.execute(
+        select(
+            AllotmentResult.ipo_id,
+            AllotmentResult.status,
+            func.count(AllotmentResult.id),
+        )
+        .where(
+            AllotmentResult.user_id == current_user.id,
+            AllotmentResult.status.in_(("allotted", "not_allotted")),
+        )
+        .group_by(AllotmentResult.ipo_id, AllotmentResult.status)
+    )
+    allotted_map: dict[str, int] = {}
+    not_allotted_map: dict[str, int] = {}
+    for ipo_id_val, status_val, cnt in outcomes_result.all():
+        key = str(ipo_id_val)
+        if status_val == "allotted":
+            allotted_map[key] = cnt
+        elif status_val == "not_allotted":
+            not_allotted_map[key] = cnt
+
     response_list = []
     for ipo in ipos:
+        ipo_key = str(ipo.id)
         gmp_info = await gmp_scraper.get_gmp_for_ipo(ipo.short_name, ipo.name)
         response_list.append(
             IpoResponse(
-                id=str(ipo.id),
+                id=ipo_key,
                 name=ipo.name,
                 short_name=ipo.short_name,
                 registrar=ipo.registrar,
@@ -73,7 +80,9 @@ async def list_ipos(
                 gmp_percent=gmp_info.get("gmp_percent"),
                 subscription=gmp_info.get("subscription"),
                 rating=gmp_info.get("rating"),
-                user_linked_members=linked_map.get(str(ipo.id), []),
+                user_linked_members=linked_map.get(ipo_key, []),
+                user_allotted_count=allotted_map.get(ipo_key, 0),
+                user_not_allotted_count=not_allotted_map.get(ipo_key, 0),
             )
         )
 

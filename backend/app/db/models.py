@@ -2,7 +2,7 @@
 SQLAlchemy ORM Models — All database tables
 """
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, ForeignKey,
@@ -61,6 +61,9 @@ class Member(Base):
 
 class IPO(Base):
     __tablename__ = "ipos"
+    __table_args__ = (
+        UniqueConstraint("registrar", "registrar_company_code", name="uq_ipo_registrar_code"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(200), nullable=False)
@@ -71,7 +74,7 @@ class IPO(Base):
     close_date = Column(Date, nullable=True)
     allotment_date = Column(Date, nullable=True, index=True)
     listing_date = Column(Date, nullable=True)
-    # Status: upcoming | open | closed | allotting | listed
+    # Status: upcoming | open | closed | allotting | allotted | listed | archived
     status = Column(String(20), default="upcoming", index=True)
     # Company code used by registrar for lookup (admin fills this)
     registrar_company_code = Column(String(50), nullable=True)
@@ -113,9 +116,9 @@ class AllotmentResult(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     pan_ipo_link_id = Column(UUID(as_uuid=True), ForeignKey("pan_ipo_links.id", ondelete="CASCADE"), unique=True, nullable=False)
-    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True)
-    ipo_id = Column(UUID(as_uuid=True), ForeignKey("ipos.id"), nullable=False, index=True)
-    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id"), nullable=False)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    ipo_id = Column(UUID(as_uuid=True), ForeignKey("ipos.id", ondelete="CASCADE"), nullable=False, index=True)
+    member_id = Column(UUID(as_uuid=True), ForeignKey("members.id", ondelete="CASCADE"), nullable=False)
 
     # Status: pending | checking | allotted | not_allotted | manual_required | failed
     status = Column(String(20), default="pending", nullable=False)
@@ -141,7 +144,7 @@ class CheckJob(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     ipo_id = Column(UUID(as_uuid=True), ForeignKey("ipos.id", ondelete="CASCADE"), nullable=False, index=True)
-    triggered_by = Column(UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    triggered_by = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     # Status: queued | running | completed | failed
     status = Column(String(20), default="queued", index=True)
     total_pans = Column(Integer, default=0)

@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.dependencies import get_current_user
-from app.core.security import encrypt_pan, decrypt_pan, mask_pan, get_pan_last4, validate_pan
+from app.core.security import encrypt_pan, decrypt_pan, mask_pan_last4, get_pan_last4, validate_pan
 from app.db.session import get_db
 from app.db.models import Member, User
 from app.schemas.members import MemberCreate, MemberUpdate, MemberResponse, MemberPanReveal
@@ -98,7 +98,11 @@ async def delete_member(
 
 async def _get_member_or_404(member_id: UUID, user_id, db: AsyncSession) -> Member:
     result = await db.execute(
-        select(Member).where(Member.id == member_id, Member.user_id == user_id)
+        select(Member).where(
+            Member.id == member_id,
+            Member.user_id == user_id,
+            Member.is_active == True,
+        )
     )
     member = result.scalar_one_or_none()
     if not member:
@@ -110,7 +114,7 @@ def _to_response(member: Member) -> dict:
     return {
         "id": str(member.id),
         "name": member.name,
-        "pan_masked": "XXXXX" + member.pan_last4,
+        "pan_masked": mask_pan_last4(member.pan_last4),
         "is_active": member.is_active,
         "created_at": member.created_at,
     }

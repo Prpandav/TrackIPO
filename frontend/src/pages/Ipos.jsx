@@ -96,6 +96,8 @@ export const Ipos = () => {
   }, [loadData]);
 
   const appliedCount = ipos.filter((ipo) => (ipo.user_linked_members?.length || 0) > 0).length;
+  const allottedCount = ipos.filter((ipo) => (ipo.user_allotted_count || 0) > 0).length;
+  const upcomingCount = ipos.filter((ipo) => ipo.status === 'upcoming').length;
   const query = searchQuery.trim().toLowerCase();
 
   const filteredIpos = ipos.filter((ipo) => {
@@ -111,7 +113,7 @@ export const Ipos = () => {
       return (ipo.user_linked_members?.length || 0) > 0;
     }
     if (filterTab === 'allotted') {
-      return ipo.status === 'allotted' || ipo.status === 'allotting' || Boolean(ipo.allotment_date);
+      return (ipo.user_allotted_count || 0) > 0;
     }
     if (filterTab === 'upcoming') {
       return ipo.status === 'upcoming';
@@ -126,8 +128,8 @@ export const Ipos = () => {
   const tabs = [
     { id: 'all', label: 'All IPOs', count: ipos.length },
     { id: 'applied', label: 'Applied', count: appliedCount },
-    { id: 'allotted', label: 'Allotted' },
-    { id: 'upcoming', label: 'Upcoming' },
+    { id: 'allotted', label: 'Allotted', count: allottedCount },
+    { id: 'upcoming', label: 'Upcoming', count: upcomingCount },
   ];
 
   return (
@@ -263,16 +265,39 @@ export const Ipos = () => {
         <Card>
           <EmptyState
             icon={FileSpreadsheet}
-            title={filterTab === 'applied' ? 'No applied IPOs yet' : 'No matching IPOs'}
+            title={
+              searchQuery
+                ? 'No matching IPOs'
+                : filterTab === 'applied'
+                ? 'No applied IPOs yet'
+                : filterTab === 'allotted'
+                ? 'No allotted IPOs yet'
+                : filterTab === 'upcoming'
+                ? 'No upcoming IPOs right now'
+                : 'No active IPOs'
+            }
             description={
               searchQuery
                 ? `No listings matched "${searchQuery}". Try another keyword.`
                 : filterTab === 'applied'
                 ? 'Tap any IPO to link the family PANs that applied.'
+                : filterTab === 'allotted'
+                ? 'Active IPOs where at least one family PAN won shares appear here. Check History for past wins.'
+                : filterTab === 'upcoming'
+                ? 'Newly announced issues auto-sync from registrars every 6 hours.'
                 : 'Registrars auto-sync every 6 hours.'
             }
             action={
-              searchQuery || filterTab !== 'all' ? (
+              filterTab === 'allotted' && !searchQuery ? (
+                <div className="flex items-center gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => setFilterTab('all')}>
+                    View All IPOs
+                  </Button>
+                  <Button variant="softBrand" size="sm" onClick={() => navigate('/history')}>
+                    Open History
+                  </Button>
+                </div>
+              ) : searchQuery || filterTab !== 'all' ? (
                 <Button
                   variant="secondary"
                   size="sm"
@@ -291,6 +316,7 @@ export const Ipos = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {filteredIpos.map((ipo, idx) => {
             const linkedCount = ipo.user_linked_members?.length || 0;
+            const wonCount = ipo.user_allotted_count || 0;
             const reg = getRegistrarMeta(ipo.registrar);
             const gmp = parseGmp(ipo.gmp, ipo.gmp_percent);
             const dateLabel =
@@ -348,8 +374,13 @@ export const Ipos = () => {
                           {dateLabel}
                         </span>
                         {linkedCount > 0 && (
-                          <Badge tone="success" size="xs">
+                          <Badge tone="brand" size="xs">
                             <Users className="w-3 h-3" /> {linkedCount} applied
+                          </Badge>
+                        )}
+                        {wonCount > 0 && (
+                          <Badge tone="success" size="xs">
+                            {wonCount} allotted
                           </Badge>
                         )}
                       </div>

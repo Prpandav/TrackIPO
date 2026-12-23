@@ -26,10 +26,17 @@ def decrypt_pan(encrypted: str) -> str:
     return _fernet.decrypt(encrypted.encode()).decode()
 
 
+MASK_PREFIX = "XXXXX"
+
+
+def mask_pan_last4(pan_last4: str) -> str:
+    """Format stored last-4 PAN characters for masked UI display."""
+    return MASK_PREFIX + (pan_last4 or "")
+
+
 def mask_pan(pan: str) -> str:
     """Mask PAN for UI display. e.g. ABCDE1234F → XXXXX1234F"""
-    pan = pan.upper()
-    return "XXXXX" + pan[5:]
+    return MASK_PREFIX + pan.upper()[5:]
 
 
 def get_pan_last4(pan: str) -> str:

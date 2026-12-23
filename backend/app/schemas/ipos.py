@@ -21,6 +21,8 @@ class IpoResponse(BaseModel):
     subscription: Optional[str] = None
     rating: Optional[str] = None
     user_linked_members: List[Union[UUID, str]] = []
+    user_allotted_count: int = 0
+    user_not_allotted_count: int = 0
 
 
 class LinkMembersRequest(BaseModel):

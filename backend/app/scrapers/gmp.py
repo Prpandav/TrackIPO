@@ -4,6 +4,7 @@ Scrapes real-time GMP, expected listing price, and subscription data
 from free Indian IPO market trackers with caching and fuzzy company matching.
 Production-ready: 100% live scraped data, zero mock/fallback data, zero emojis.
 """
+import asyncio
 import re
 import time
 import html
@@ -16,6 +17,14 @@ logger = logging.getLogger(__name__)
 
 # Cache duration: 30 minutes
 CACHE_TTL_SECONDS = 1800
+
+EMPTY_GMP = {
+    "price_range": None,
+    "gmp": None,
+    "gmp_percent": None,
+    "subscription": None,
+    "rating": None,
+}
 
 
 def normalize_company_name(name: str) -> str:
@@ -40,6 +49,7 @@ class GmpScraper:
     def __init__(self):
         self._cached_data: Dict[str, Dict[str, Any]] = {}
         self._last_fetch_time: float = 0
+        self._refresh_lock = asyncio.Lock()
         self._headers = {
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -49,32 +59,32 @@ class GmpScraper:
             "Accept-Language": "en-US,en;q=0.9",
         }
 
+    async def refresh_cache(self, force: bool = True) -> Dict[str, Dict[str, Any]]:
+        """Refresh the cached GMP map safely under an asyncio.Lock."""
+        async with self._refresh_lock:
+            now = time.time()
+            if not force and self._cached_data and (now - self._last_fetch_time) < CACHE_TTL_SECONDS:
+                return self._cached_data
+
+            fetched = await self._fetch_live_gmp()
+            if fetched:
+                self._cached_data = fetched
+                self._last_fetch_time = time.time()
+            return self._cached_data
+
     async def get_all_gmp(self) -> Dict[str, Dict[str, Any]]:
         """Return dict of normalized company names mapped to their live GMP stats."""
         now = time.time()
         if self._cached_data and (now - self._last_fetch_time) < CACHE_TTL_SECONDS:
             return self._cached_data
 
-        fetched = await self._fetch_live_gmp()
-        if fetched:
-            self._cached_data = fetched
-            self._last_fetch_time = now
-            return self._cached_data
-
-        # If live fetch fails, return existing cache or empty dict (zero mock data)
-        return self._cached_data
+        return await self.refresh_cache(force=False)
 
     async def get_gmp_for_ipo(self, short_name: str, full_name: str) -> Dict[str, Any]:
         """Lookup live GMP for an IPO. Returns None for fields if not in market feed."""
         all_gmp = await self.get_all_gmp()
         if not all_gmp:
-            return {
-                "price_range": None,
-                "gmp": None,
-                "gmp_percent": None,
-                "subscription": None,
-                "rating": None,
-            }
+            return dict(EMPTY_GMP)
 
         norm_short = normalize_company_name(short_name)
         norm_full = normalize_company_name(full_name)
@@ -92,14 +102,7 @@ class GmpScraper:
                (len(norm_short) >= 4 and norm_short in key):
                 return val
 
-        # Clean fallback if no live match in current market feed (zero mock data)
-        return {
-            "price_range": None,
-            "gmp": None,
-            "gmp_percent": None,
-            "subscription": None,
-            "rating": None,
-        }
+        return dict(EMPTY_GMP)
 
     async def _fetch_live_gmp(self) -> Optional[Dict[str, Dict[str, Any]]]:
         """Fetch and scrape live GMP table from public market feeds."""

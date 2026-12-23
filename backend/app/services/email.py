@@ -70,7 +70,7 @@ async def send_allotment_notification(
     <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f3f4f6; margin: 0; padding: 20px;">
         <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
             <div style="background: #2563eb; padding: 20px 24px; color: #ffffff;">
-                <h1 style="margin: 0; font-size: 20px;">AutoIPO Allotment Update</h1>
+                <h1 style="margin: 0; font-size: 20px;">TrackIPO Allotment Update</h1>
                 <p style="margin: 5px 0 0 0; opacity: 0.9; font-size: 14px;">Results for <strong>{ipo_name}</strong></p>
             </div>
             <div style="padding: 24px;">
@@ -89,17 +89,17 @@ async def send_allotment_notification(
                 </table>
                 <div style="margin-top: 24px; text-align: center;">
                     <a href="{settings.FRONTEND_URL}" style="background: #2563eb; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 500; display: inline-block;">
-                        Open AutoIPO Dashboard
+                        Open TrackIPO Dashboard
                     </a>
                 </div>
             </div>
             <div style="background: #f9fafb; padding: 16px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
-                Sent automatically by AutoIPO. You can update your email preferences in settings.
+                Sent automatically by TrackIPO. You can update your email preferences in settings.
             </div>
         </div>
     </body>
     </html>
     """
 
-    subject = f"AutoIPO: Allotment Status Ready for {ipo_name}"
+    subject = f"TrackIPO: Allotment Status Ready for {ipo_name}"
     return await send_email(to_email, subject, html)

@@ -2,17 +2,14 @@
 Bigshare Services Allotment Scraper (Production)
 Website: https://ipo.bigshareonline.com/ipo_status.html
 Endpoint: https://ipo.bigshareonline.com/Data.aspx/FetchIpodetails
-
-Direct JSON API:
-1. No CAPTCHA required
-2. SelectionType: "PN" for PAN queries
-3. JSON response with ALLOTED, APPLIED, Name, APPLICATION_NO
 """
 import logging
 from typing import Dict, Any, List
 
 import httpx
 from bs4 import BeautifulSoup
+
+from app.scrapers.helpers import manual_result, outcome_result
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +44,7 @@ class BigshareScraper:
                             companies.append({"id": val, "name": text})
                 return companies
         except Exception as e:
-            logger.error(f"Failed to fetch Bigshare active companies: {e}")
+            logger.error("Failed to fetch Bigshare active companies: %s", e)
             return []
 
     async def check(self, pan: str, company_code: str) -> Dict[str, Any]:
@@ -56,14 +53,7 @@ class BigshareScraper:
         code_clean = str(company_code).strip()
 
         if not pan_clean or not code_clean:
-            return {
-                "success": False,
-                "status": "manual_required",
-                "lots": None,
-                "shares": None,
-                "method": "api",
-                "error": "Missing PAN or Company Code",
-            }
+            return manual_result("api", "Missing PAN or Company Code")
 
         payload = {
             "Company": code_clean,
@@ -83,72 +73,23 @@ class BigshareScraper:
 
                 if resp.status_code == 200:
                     data = resp.json().get("d", {})
-
                     status_str = str(data.get("Status", "")).upper()
                     if status_str in ("NOTFOUND", "INVALID"):
-                        return {
-                            "success": True,
-                            "status": "not_allotted",
-                            "lots": 0,
-                            "shares": 0,
-                            "applicant_name": None,
-                            "method": "api",
-                            "error": None,
-                        }
+                        return outcome_result(0, "api")
 
                     allot_str = str(data.get("ALLOTED", "0")).strip()
                     allot_shares = int(allot_str) if allot_str.isdigit() else 0
-                    applicant_name = data.get("Name")
-                    app_no = data.get("APPLICATION_NO")
+                    return outcome_result(
+                        allot_shares,
+                        "api",
+                        applicant_name=data.get("Name"),
+                        application_no=data.get("APPLICATION_NO"),
+                    )
 
-                    if allot_shares > 0:
-                        return {
-                            "success": True,
-                            "status": "allotted",
-                            "lots": 1,
-                            "shares": allot_shares,
-                            "applicant_name": applicant_name,
-                            "application_no": app_no,
-                            "method": "api",
-                            "error": None,
-                        }
-                    else:
-                        return {
-                            "success": True,
-                            "status": "not_allotted",
-                            "lots": 0,
-                            "shares": 0,
-                            "applicant_name": applicant_name,
-                            "application_no": app_no,
-                            "method": "api",
-                            "error": None,
-                        }
-
-                return {
-                    "success": False,
-                    "status": "manual_required",
-                    "lots": None,
-                    "shares": None,
-                    "method": "api",
-                    "error": f"Bigshare returned HTTP {resp.status_code}",
-                }
+                return manual_result("api", f"Bigshare returned HTTP {resp.status_code}")
 
         except httpx.TimeoutException:
-            return {
-                "success": False,
-                "status": "manual_required",
-                "lots": None,
-                "shares": None,
-                "method": "api",
-                "error": "Request timed out connecting to Bigshare",
-            }
+            return manual_result("api", "Request timed out connecting to Bigshare")
         except Exception as e:
-            logger.error(f"Bigshare check error: {e}")
-            return {
-                "success": False,
-                "status": "manual_required",
-                "lots": None,
-                "shares": None,
-                "method": "api",
-                "error": str(e),
-            }
+            logger.error("Bigshare check error: %s", e)
+            return manual_result("api", str(e))

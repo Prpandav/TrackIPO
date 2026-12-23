@@ -1,153 +1,145 @@
 """
 Scheduler service using APScheduler
-Runs periodic background maintenance tasks on industry release windows:
+Runs periodic background maintenance tasks:
 1. Every 6 hours: Auto-sync new live IPOs from official registrar portals
-2. Every 6 hours: Auto-archive expired IPOs (1 day after listing or 2 days after allotment)
-3. Every 3 hours: Check and auto-verify allotment status for active allotting IPOs
+2. Every 30 minutes: Refresh in-memory GMP cache so GET /ipos stays fast
+3. Every 6 hours: Auto-archive expired IPOs (1 day after listing or 2 days after allotment)
+4. Every 3 hours: Check and auto-verify allotment status for active allotting IPOs
 """
 import logging
 from datetime import date, datetime, timedelta, timezone
+from typing import Callable, Optional
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlalchemy import select, and_, or_
 
-from app.db.session import AsyncSessionLocal
 from app.db.models import IPO, PanIpoLink, CheckJob
-from app.services.checker import run_check_job
-from app.scrapers.linkintime import LinkIntimeScraper
-from app.scrapers.kfintech import KFintechScraper
+from app.db.session import AsyncSessionLocal
 from app.scrapers.bigshare import BigshareScraper
+from app.scrapers.gmp import gmp_scraper
+from app.scrapers.kfintech import KFintechScraper
+from app.scrapers.linkintime import LinkIntimeScraper
+from app.services.checker import run_check_job
 
 logger = logging.getLogger(__name__)
 
 scheduler = AsyncIOScheduler()
 
+REGISTRAR_SYNC_TARGETS = [
+    {
+        "registrar": "linkintime",
+        "label": "Link Intime",
+        "scraper_cls": LinkIntimeScraper,
+        "url": "https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
+        "filter_fn": None,
+        "limit": None,
+    },
+    {
+        "registrar": "kfintech",
+        "label": "KFintech",
+        "scraper_cls": KFintechScraper,
+        "url": "https://ipostatus.kfintech.com/",
+        "filter_fn": lambda c: "NCD" not in c["name"].upper(),
+        "limit": 15,
+    },
+    {
+        "registrar": "bigshare",
+        "label": "Bigshare",
+        "scraper_cls": BigshareScraper,
+        "url": "https://ipo.bigshareonline.com/ipo_status.html",
+        "filter_fn": None,
+        "limit": None,
+    },
+]
+
+
+async def sync_registrar_companies(
+    registrar: str,
+    scraper,
+    registrar_url: str,
+    *,
+    label: Optional[str] = None,
+    filter_fn: Optional[Callable[[dict], bool]] = None,
+    limit: Optional[int] = None,
+    reset_status: bool = False,
+) -> tuple[int, int]:
+    """Fetch active companies from one registrar and insert missing IPO rows.
+    Returns (added_count, updated_count).
+    """
+    display_name = label or registrar
+    companies = await scraper.get_active_companies()
+    if not companies:
+        return (0, 0)
+
+    if filter_fn:
+        companies = [c for c in companies if filter_fn(c)]
+    if limit is not None:
+        companies = companies[:limit]
+
+    added_count = 0
+    updated_count = 0
+
+    async with AsyncSessionLocal() as db:
+        for c in companies:
+            cid = c["id"]
+            cname = c["name"]
+            short_name = cname.split("-")[0].strip()
+
+            res = await db.execute(
+                select(IPO).where(
+                    IPO.registrar_company_code == cid,
+                    IPO.registrar == registrar,
+                )
+            )
+            existing = res.scalars().first()
+
+            if not existing:
+                db.add(
+                    IPO(
+                        name=cname,
+                        short_name=short_name,
+                        registrar=registrar,
+                        allotment_date=date.today(),
+                        status="allotting",
+                        registrar_company_code=cid,
+                        registrar_url=registrar_url,
+                        is_active=True,
+                    )
+                )
+                added_count += 1
+            elif reset_status and existing.status != "allotting":
+                existing.status = "allotting"
+                updated_count += 1
+
+        await db.commit()
+        logger.info("%s sync complete. %d new IPOs added.", display_name, added_count)
+
+    return (added_count, updated_count)
+
 
 async def sync_registrar_ipos_job():
-    """
-    Auto-discovers live IPOs from registrar portals (MUFG Link Intime & KFintech)
-    and syncs them into the master directory without requiring manual admin entry.
-    """
+    """Auto-discover live IPOs from all configured registrars."""
     logger.info("Running scheduled registrar IPO auto-sync...")
-    
-    # 1. Sync Link Intime
+    for target in REGISTRAR_SYNC_TARGETS:
+        try:
+            await sync_registrar_companies(
+                registrar=target["registrar"],
+                scraper=target["scraper_cls"](),
+                registrar_url=target["url"],
+                label=target["label"],
+                filter_fn=target["filter_fn"],
+                limit=target["limit"],
+            )
+        except Exception as e:
+            logger.error("Error syncing %s IPOs: %s", target["label"], e)
+
+
+async def refresh_gmp_cache_job():
+    """Keep the live GMP cache warm in the background."""
     try:
-        li_scraper = LinkIntimeScraper()
-        li_companies = await li_scraper.get_active_companies()
-        if li_companies:
-            async with AsyncSessionLocal() as db:
-                added_count = 0
-                for c in li_companies:
-                    cid = c["id"]
-                    cname = c["name"]
-                    short_name = cname.split("-")[0].strip()
-
-                    res = await db.execute(
-                        select(IPO).where(
-                            IPO.registrar_company_code == cid,
-                            IPO.registrar == "linkintime",
-                        )
-                    )
-                    existing = res.scalar_one_or_none()
-
-                    if not existing:
-                        ipo = IPO(
-                            name=cname,
-                            short_name=short_name,
-                            registrar="linkintime",
-                            allotment_date=date.today(),
-                            status="allotting",
-                            registrar_company_code=cid,
-                            registrar_url="https://in.mpms.mufg.com/Initial_Offer/public-issues.html",
-                            is_active=True,
-                        )
-                        db.add(ipo)
-                        added_count += 1
-
-                await db.commit()
-                logger.info(f"Link Intime sync complete. {added_count} new IPOs added.")
+        await gmp_scraper.refresh_cache()
     except Exception as e:
-        logger.error(f"Error syncing Link Intime IPOs: {e}")
-
-    # 2. Sync KFintech (latest active equity IPOs)
-    try:
-        kf_scraper = KFintechScraper()
-        kf_companies = await kf_scraper.get_active_companies()
-        if kf_companies:
-            async with AsyncSessionLocal() as db:
-                added_count = 0
-                # Take active IPOs, filtering out pure NCD bond series
-                equity_ipos = [c for c in kf_companies if "NCD" not in c["name"].upper()][:15]
-                for c in equity_ipos:
-                    cid = c["id"]
-                    cname = c["name"]
-                    short_name = cname.split("-")[0].strip()
-
-                    res = await db.execute(
-                        select(IPO).where(
-                            IPO.registrar_company_code == cid,
-                            IPO.registrar == "kfintech",
-                        )
-                    )
-                    existing = res.scalar_one_or_none()
-
-                    if not existing:
-                        ipo = IPO(
-                            name=cname,
-                            short_name=short_name,
-                            registrar="kfintech",
-                            allotment_date=date.today(),
-                            status="allotting",
-                            registrar_company_code=cid,
-                            registrar_url="https://ipostatus.kfintech.com/",
-                            is_active=True,
-                        )
-                        db.add(ipo)
-                        added_count += 1
-
-                await db.commit()
-                logger.info(f"KFintech sync complete. {added_count} new IPOs added.")
-    except Exception as e:
-        logger.error(f"Error syncing KFintech IPOs: {e}")
-
-    # 3. Sync Bigshare
-    try:
-        bs_scraper = BigshareScraper()
-        bs_companies = await bs_scraper.get_active_companies()
-        if bs_companies:
-            async with AsyncSessionLocal() as db:
-                added_count = 0
-                for c in bs_companies:
-                    cid = c["id"]
-                    cname = c["name"]
-                    short_name = cname.split("-")[0].strip()
-
-                    res = await db.execute(
-                        select(IPO).where(
-                            IPO.registrar_company_code == cid,
-                            IPO.registrar == "bigshare",
-                        )
-                    )
-                    existing = res.scalar_one_or_none()
-
-                    if not existing:
-                        ipo = IPO(
-                            name=cname,
-                            short_name=short_name,
-                            registrar="bigshare",
-                            allotment_date=date.today(),
-                            status="allotting",
-                            registrar_company_code=cid,
-                            registrar_url="https://ipo.bigshareonline.com/ipo_status.html",
-                            is_active=True,
-                        )
-                        db.add(ipo)
-                        added_count += 1
-
-                await db.commit()
-                logger.info(f"Bigshare sync complete. {added_count} new IPOs added.")
-    except Exception as e:
-        logger.error(f"Error syncing Bigshare IPOs: {e}")
+        logger.warning("Background GMP refresh failed: %s", e)
 
 
 async def archive_expired_ipos_job():
@@ -170,30 +162,34 @@ async def archive_expired_ipos_job():
                     IPO.status != "archived",
                     or_(
                         and_(IPO.listing_date.isnot(None), IPO.listing_date < listing_cutoff),
-                        and_(IPO.listing_date.is_(None), IPO.allotment_date.isnot(None), IPO.allotment_date < allotment_cutoff),
+                        and_(
+                            IPO.listing_date.is_(None),
+                            IPO.allotment_date.isnot(None),
+                            IPO.allotment_date < allotment_cutoff,
+                        ),
                     ),
                 )
             )
-            result = await db.execute(query)
-            expired_ipos = result.scalars().all()
+            expired_ipos = (await db.execute(query)).scalars().all()
 
             for ipo in expired_ipos:
-                logger.info(f"Archiving expired IPO: {ipo.short_name} (Allotment: {ipo.allotment_date}, Listing: {ipo.listing_date})")
+                logger.info(
+                    "Archiving expired IPO: %s (Allotment: %s, Listing: %s)",
+                    ipo.short_name,
+                    ipo.allotment_date,
+                    ipo.listing_date,
+                )
                 ipo.status = "archived"
 
             await db.commit()
-            logger.info(f"Archived {len(expired_ipos)} expired IPOs.")
-
+            logger.info("Archived %d expired IPOs.", len(expired_ipos))
         except Exception as e:
-            logger.error(f"Error executing scheduled IPO archive check: {e}")
+            logger.error("Error executing scheduled IPO archive check: %s", e)
 
 
 async def check_allotment_dates_job():
-    """
-    Checks active allotting IPOs and triggers verification sweeps for linked users.
-    """
+    """Check active allotting IPOs and queue verification sweeps for linked users."""
     logger.info("Running scheduled allotment verification check...")
-    today = date.today()
 
     async with AsyncSessionLocal() as db:
         try:
@@ -203,11 +199,25 @@ async def check_allotment_dates_job():
                     IPO.status == "allotting",
                 )
             )
-            result = await db.execute(query)
-            allotting_ipos = result.scalars().all()
+            allotting_ipos = (await db.execute(query)).scalars().all()
 
             for ipo in allotting_ipos:
-                # Find all users enrolled in this IPO
+                # Skip if an automatic sweep for this IPO is already queued or running
+                running_auto = (
+                    await db.execute(
+                        select(CheckJob.id).where(
+                            and_(
+                                CheckJob.ipo_id == ipo.id,
+                                CheckJob.triggered_by.is_(None),
+                                CheckJob.status.in_(("queued", "running")),
+                            )
+                        )
+                    )
+                ).scalars().first()
+                if running_auto:
+                    logger.info("Skipping auto check for %s: previous sweep still active", ipo.short_name)
+                    continue
+
                 users_query = select(PanIpoLink.user_id).where(PanIpoLink.ipo_id == ipo.id).distinct()
                 user_ids = (await db.execute(users_query)).scalars().all()
 
@@ -229,42 +239,53 @@ async def check_allotment_dates_job():
                     await db.commit()
                     await db.refresh(job)
 
-                    logger.info(f"Queuing automatic allotment check for user {uid} on IPO {ipo.short_name}")
+                    logger.info(
+                        "Queuing automatic allotment check for user %s on IPO %s",
+                        uid,
+                        ipo.short_name,
+                    )
                     scheduler.add_job(
                         run_check_job,
                         args=[str(job.id), str(ipo.id), str(uid)],
                         id=f"auto_check_{job.id}",
                         replace_existing=True,
                     )
-
         except Exception as e:
-            logger.error(f"Error executing scheduled allotment check: {e}")
+            logger.error("Error executing scheduled allotment check: %s", e)
 
 
 def start_scheduler():
-    """Start the APScheduler background jobs on industry release windows."""
+    """Start APScheduler background jobs."""
     if not scheduler.running:
-        # 1. Sync live IPOs every 6 hours (run once immediately on boot)
+        now = datetime.now(timezone.utc)
+
         scheduler.add_job(
             sync_registrar_ipos_job,
             "interval",
             hours=6,
             id="registrar_sync_job",
             replace_existing=True,
-            next_run_time=datetime.now(timezone.utc),
+            next_run_time=now,
         )
 
-        # 2. Archive expired IPOs every 6 hours
+        scheduler.add_job(
+            refresh_gmp_cache_job,
+            "interval",
+            minutes=30,
+            id="gmp_cache_refresh_job",
+            replace_existing=True,
+            next_run_time=now + timedelta(seconds=10),
+        )
+
         scheduler.add_job(
             archive_expired_ipos_job,
             "interval",
             hours=6,
             id="archive_expired_ipos_job",
             replace_existing=True,
-            next_run_time=datetime.now(timezone.utc) + timedelta(minutes=5),
+            next_run_time=now + timedelta(minutes=5),
         )
 
-        # 3. Check and verify allotments every 3 hours for allotting IPOs
         scheduler.add_job(
             check_allotment_dates_job,
             "interval",
@@ -274,7 +295,7 @@ def start_scheduler():
         )
 
         scheduler.start()
-        logger.info("APScheduler started on 6-hour industry release intervals.")
+        logger.info("APScheduler started (6h sync/archive, 3h allotment, 30m GMP).")
 
 
 def stop_scheduler():

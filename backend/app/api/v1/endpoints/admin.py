@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.core.dependencies import get_current_admin
-from app.db.session import get_db, AsyncSessionLocal
+from app.db.session import get_db
 from app.db.models import User, Member, IPO, PanIpoLink, AllotmentResult, CheckJob
 from app.schemas.admin import AdminIpoCreate, AdminIpoUpdate, AdminStatsResponse
 from app.schemas.ipos import IpoResponse

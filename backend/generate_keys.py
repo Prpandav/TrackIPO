@@ -10,7 +10,7 @@ def main():
     jwt_secret = secrets.token_hex(32)
 
     print("=" * 60)
-    print("AutoIPO Security Keys Generator")
+    print("TrackIPO Security Keys Generator")
     print("=" * 60)
     print("\nCopy and paste these values into your backend/.env file:\n")
     print(f"FERNET_KEY={fernet_key}")

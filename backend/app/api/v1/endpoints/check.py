@@ -9,7 +9,8 @@ from sqlalchemy import select
 
 from app.core.limiter import limiter
 from app.core.dependencies import get_current_user
-from app.db.session import get_db, AsyncSessionLocal
+from app.core.security import mask_pan_last4
+from app.db.session import get_db
 from app.db.models import IPO, PanIpoLink, AllotmentResult, CheckJob, Member, User
 from app.services.checker import run_check_job
 
@@ -109,7 +110,7 @@ async def get_ipo_results(
             "result_id": str(res.id),
             "member_id": str(mem.id),
             "member_name": mem.name,
-            "pan_masked": "XXXXX" + mem.pan_last4,
+            "pan_masked": mask_pan_last4(mem.pan_last4),
             "status": res.status,
             "lots_allotted": res.lots_allotted,
             "shares_allotted": res.shares_allotted,
@@ -162,7 +163,7 @@ async def get_job_status(
         {
             "member_id": str(r.AllotmentResult.member_id),
             "member_name": r.Member.name,
-            "pan_masked": "XXXXX" + r.Member.pan_last4,
+            "pan_masked": mask_pan_last4(r.Member.pan_last4),
             "status": r.AllotmentResult.status,
             "lots_allotted": r.AllotmentResult.lots_allotted,
             "check_method": r.AllotmentResult.check_method,
