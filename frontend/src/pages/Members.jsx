@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   Plus,
+  Pencil,
   Trash2,
   Eye,
   EyeOff,
@@ -35,6 +36,10 @@ export const Members = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingMember, setEditingMember] = useState(null);
+  const [editName, setEditName] = useState('');
+  const [editError, setEditError] = useState('');
+  const [savingEdit, setSavingEdit] = useState(false);
   const [memberToDelete, setMemberToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [name, setName] = useState('');
@@ -90,6 +95,44 @@ export const Members = () => {
       showToast(msg, 'error');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openEditModal = (member) => {
+    setEditingMember(member);
+    setEditName(member.name || '');
+    setEditError('');
+  };
+
+  const closeEditModal = () => {
+    setEditingMember(null);
+    setEditName('');
+    setEditError('');
+  };
+
+  const handleUpdateMember = async (e) => {
+    e.preventDefault();
+    if (!editingMember) return;
+    setEditError('');
+
+    const trimmed = editName.trim();
+    if (!trimmed) {
+      setEditError('Name cannot be empty.');
+      return;
+    }
+
+    setSavingEdit(true);
+    try {
+      await apiClient.patch(`/members/${editingMember.id}`, { name: trimmed });
+      showToast(`Updated name to ${trimmed}`, 'success');
+      closeEditModal();
+      fetchMembers();
+    } catch (err) {
+      const msg = err.response?.data?.detail || 'Failed to update member name';
+      setEditError(msg);
+      showToast(msg, 'error');
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -272,12 +315,12 @@ export const Members = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => toggleReveal(m.id)}
                       className={cn(
-                        'h-10 w-10 inline-flex items-center justify-center rounded-full transition-all active:scale-90',
+                        'h-9 w-9 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded-full transition-all active:scale-90',
                         isRevealed
                           ? 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400'
                           : 'text-slate-500 bg-slate-100/80 dark:bg-surface-subtle-dark dark:text-slate-400'
@@ -285,7 +328,7 @@ export const Members = () => {
                       title={isRevealed ? 'Hide PAN' : 'Reveal PAN'}
                       aria-label={isRevealed ? `Hide PAN for ${m.name}` : `Reveal PAN for ${m.name}`}
                     >
-                      {isRevealed ? <EyeOff className="w-[17px] h-[17px]" /> : <Eye className="w-[17px] h-[17px]" />}
+                      {isRevealed ? <EyeOff className="w-4 h-4 sm:w-[17px] sm:h-[17px]" /> : <Eye className="w-4 h-4 sm:w-[17px] sm:h-[17px]" />}
                     </button>
 
                     {isRevealed && (
@@ -293,7 +336,7 @@ export const Members = () => {
                         type="button"
                         onClick={() => copyToClipboard(revealedPans[m.id], m.id)}
                         className={cn(
-                          'h-10 w-10 inline-flex items-center justify-center rounded-full transition-all active:scale-90',
+                          'h-9 w-9 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded-full transition-all active:scale-90',
                           isCopied
                             ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400'
                             : 'bg-blue-50 text-blue-600 dark:bg-blue-500/15 dark:text-blue-400'
@@ -301,18 +344,28 @@ export const Members = () => {
                         title="Copy PAN"
                         aria-label={`Copy PAN for ${m.name}`}
                       >
-                        {isCopied ? <Check className="w-[17px] h-[17px] animate-pop-in" /> : <Copy className="w-[17px] h-[17px]" />}
+                        {isCopied ? <Check className="w-4 h-4 sm:w-[17px] sm:h-[17px] animate-pop-in" /> : <Copy className="w-4 h-4 sm:w-[17px] sm:h-[17px]" />}
                       </button>
                     )}
 
                     <button
                       type="button"
+                      onClick={() => openEditModal(m)}
+                      className="h-9 w-9 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-500/15 active:scale-90 transition-all"
+                      title="Edit name"
+                      aria-label={`Edit name for ${m.name}`}
+                    >
+                      <Pencil className="w-4 h-4 sm:w-[17px] sm:h-[17px]" />
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() => setMemberToDelete(m)}
-                      className="h-10 w-10 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 active:scale-90 transition-all"
+                      className="h-9 w-9 sm:h-10 sm:w-10 inline-flex items-center justify-center rounded-full text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 active:scale-90 transition-all"
                       title="Delete member"
                       aria-label={`Delete ${m.name}`}
                     >
-                      <Trash2 className="w-[17px] h-[17px]" />
+                      <Trash2 className="w-4 h-4 sm:w-[17px] sm:h-[17px]" />
                     </button>
                   </div>
                 </div>
@@ -359,6 +412,7 @@ export const Members = () => {
               type="text"
               required
               autoFocus
+              maxLength={100}
               placeholder="e.g. Priya Sharma (Spouse)"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -422,6 +476,66 @@ export const Members = () => {
         </form>
       </Modal>
 
+      {/* Edit Member Name Bottom Sheet / Modal */}
+      <Modal
+        open={Boolean(editingMember)}
+        onClose={closeEditModal}
+        title="Edit Member Name"
+        description={
+          editingMember
+            ? `Update the display name for ${editingMember.pan_masked}. PAN cannot be changed.`
+            : ''
+        }
+        icon={Pencil}
+      >
+        {editError && (
+          <div
+            role="alert"
+            className="p-3 bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 rounded-2xl flex items-start gap-2 text-xs text-rose-700 dark:text-rose-300 font-medium"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{editError}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleUpdateMember} className="space-y-4">
+          <div>
+            <Label htmlFor="edit-member-name">Full Name</Label>
+            <Input
+              id="edit-member-name"
+              type="text"
+              required
+              autoFocus
+              maxLength={100}
+              placeholder="e.g. Priya Sharma (Spouse)"
+              value={editName}
+              onChange={(e) => setEditName(e.target.value)}
+            />
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-end gap-2.5 pt-2">
+            <Button
+              variant="subtle"
+              size="lg"
+              onClick={closeEditModal}
+              disabled={savingEdit}
+              className="sm:h-10 sm:px-4 sm:text-xs"
+            >
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              variant="gradient"
+              size="lg"
+              loading={savingEdit}
+              className="sm:h-10 sm:px-5 sm:text-xs"
+            >
+              {savingEdit ? 'Saving...' : 'Save Name'}
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       <ConfirmDialog
         open={Boolean(memberToDelete)}
         onClose={() => setMemberToDelete(null)}
@@ -429,7 +543,7 @@ export const Members = () => {
         title="Remove member?"
         description={
           memberToDelete
-            ? `This permanently deletes ${memberToDelete.name} and their allotment history.`
+            ? `This removes ${memberToDelete.name} from your active PAN vault. Past allotment history is preserved.`
             : ''
         }
         confirmLabel="Remove"
