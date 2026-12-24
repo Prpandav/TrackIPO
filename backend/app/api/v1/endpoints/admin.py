@@ -24,13 +24,6 @@ async def create_ipo(
     db: AsyncSession = Depends(get_db),
 ):
     """Register a new IPO in the master directory."""
-    valid_registrars = {"kfintech", "linkintime", "bigshare", "cameo"}
-    if body.registrar.lower() not in valid_registrars:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Registrar must be one of {valid_registrars}"
-        )
-
     ipo = IPO(
         name=body.name.strip(),
         short_name=body.short_name.strip(),

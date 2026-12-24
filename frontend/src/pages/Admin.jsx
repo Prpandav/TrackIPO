@@ -413,7 +413,6 @@ export const Admin = () => {
                 <option value="kfintech">KFintech</option>
                 <option value="linkintime">Link Intime</option>
                 <option value="bigshare">Bigshare</option>
-                <option value="cameo">Cameo</option>
               </Select>
             </div>
           </div>

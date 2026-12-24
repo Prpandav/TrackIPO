@@ -6,7 +6,7 @@ from typing import Optional, Dict
 from urllib.parse import urlparse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-VALID_REGISTRARS = {"kfintech", "linkintime", "bigshare", "cameo"}
+VALID_REGISTRARS = {"kfintech", "linkintime", "bigshare"}
 VALID_IPO_STATUSES = {"upcoming", "open", "closed", "allotting", "allotted", "listed", "archived"}
 
 

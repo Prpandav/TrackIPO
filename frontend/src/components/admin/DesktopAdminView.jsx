@@ -48,7 +48,6 @@ const REGISTRAR_OPTIONS = [
   { id: 'kfintech', label: 'KFintech', barColor: 'bg-blue-500' },
   { id: 'linkintime', label: 'Link Intime', barColor: 'bg-indigo-500' },
   { id: 'bigshare', label: 'Bigshare', barColor: 'bg-amber-500' },
-  { id: 'cameo', label: 'Cameo', barColor: 'bg-emerald-500' },
 ];
 
 const IPO_STATUSES = ['upcoming', 'open', 'closed', 'allotting', 'allotted', 'listed'];
@@ -79,7 +78,7 @@ export function DesktopAdminView({
   const allotmentRate = resolvedCount > 0 ? Math.round((allottedCount / resolvedCount) * 100) : 0;
 
   const registrarCounts = useMemo(() => {
-    const counts = { kfintech: 0, linkintime: 0, bigshare: 0, cameo: 0 };
+    const counts = { kfintech: 0, linkintime: 0, bigshare: 0 };
     ipos.forEach((ipo) => {
       const key = String(ipo.registrar || '').toLowerCase();
       counts[key] = (counts[key] || 0) + 1;

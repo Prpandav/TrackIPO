@@ -68,7 +68,7 @@ class IPO(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String(200), nullable=False)
     short_name = Column(String(50), nullable=False)
-    # Registrar: kfintech | linkintime | bigshare | cameo
+    # Registrar: kfintech | linkintime | bigshare
     registrar = Column(String(20), nullable=False)
     open_date = Column(Date, nullable=True)
     close_date = Column(Date, nullable=True)

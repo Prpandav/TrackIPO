@@ -11,10 +11,6 @@ const REGISTRAR_META = {
     label: 'Bigshare',
     tone: 'warning',
   },
-  cameo: {
-    label: 'Cameo',
-    tone: 'success',
-  },
 };
 
 const IPO_STATUS_LABELS = {

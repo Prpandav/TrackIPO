@@ -264,6 +264,9 @@ class TestValidationAndLimits(unittest.TestCase):
             AdminIpoUpdate(registrar="unknown_reg")
 
         with self.assertRaises(ValidationError):
+            AdminIpoCreate(name="A", short_name="A", registrar="cameo")
+
+        with self.assertRaises(ValidationError):
             AdminIpoUpdate(status="hacked_status")
 
         with self.assertRaises(ValidationError):
