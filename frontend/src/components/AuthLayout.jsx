@@ -107,7 +107,7 @@ export function AuthLayout({
 
           <p className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
             <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-            <span>Protected with AES-256 Fernet encryption</span>
+            <span>Protected with Fernet AES-128 encryption</span>
           </p>
         </div>
       </main>

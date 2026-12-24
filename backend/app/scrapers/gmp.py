@@ -12,11 +12,13 @@ import logging
 from typing import Dict, Any, Optional
 
 import httpx
+from bs4 import BeautifulSoup
 
 logger = logging.getLogger(__name__)
 
 # Cache duration: 30 minutes
 CACHE_TTL_SECONDS = 1800
+MAX_GMP_BYTES = 2 * 1024 * 1024  # 2 MB cap
 
 EMPTY_GMP = {
     "price_range": None,
@@ -113,68 +115,81 @@ class GmpScraper:
                 if resp.status_code != 200:
                     logger.warning("GMP source returned non-200 status: %d", resp.status_code)
                     return None
+                if len(resp.content) > MAX_GMP_BYTES:
+                    logger.warning("GMP response exceeded size cap (%d bytes)", len(resp.content))
+                    return None
 
-                html_text = resp.text
-                return self._parse_investorgain_table(html_text)
+                return self._parse_investorgain_table(resp.text)
         except Exception as e:
-            logger.info("Live GMP fetch unavailable (%s)", e)
+            logger.info("Live GMP fetch unavailable (%s)", type(e).__name__)
             return None
 
     def _clean_cell(self, raw: str) -> str:
         """Strip HTML tags, decode double-escaped entities, and remove all emojis."""
         s = html.unescape(html.unescape(raw or ""))
         s = re.sub(r'&#?8377;?', '₹', s)
-        s = re.sub(r'<[^>]+>', '', s)
         s = re.sub(r'\[email\s*protected\]', '', s)
         s = re.sub(r'[\U00010000-\U0010ffff]', '', s)
         s = re.sub(r'&#128293;?', '', s)
         return re.sub(r'\s+', ' ', s).strip()
 
     def _parse_investorgain_table(self, html_content: str) -> Dict[str, Dict[str, Any]]:
-        """Parse HTML table rows into structured GMP records using clean column mapping."""
-        results = {}
-        row_matches = re.findall(r'<tr[^>]*>(.*?)</tr>', html_content, re.DOTALL)
-        for row in row_matches:
-            cols = re.findall(r'<td[^>]*>(.*?)</td>', row, re.DOTALL)
-            if len(cols) >= 5:
-                raw_name = self._clean_cell(cols[0])
-                norm = normalize_company_name(raw_name)
-                if not norm:
-                    continue
+        """Parse HTML table rows safely using BeautifulSoup (avoids regex ReDoS)."""
+        results: Dict[str, Dict[str, Any]] = {}
+        soup = BeautifulSoup(html_content[:MAX_GMP_BYTES], "lxml")
 
-                # Col 1: GMP (e.g. '₹11 (6.79%)5.50 ↓ / 15 ↑' or '₹-- (0.00%)')
-                gmp_raw = self._clean_cell(cols[1])
-                gmp_val = "0.0"
-                percent_val = "0.0%"
-                if gmp_raw and '--' not in gmp_raw:
-                    val_m = re.search(r'₹?\s*([0-9]+(?:\.[0-9]+)?)', gmp_raw)
-                    if val_m:
-                        gmp_val = val_m.group(1)
-                    pct_m = re.search(r'\(([^)]+)\)', gmp_raw)
-                    if pct_m:
-                        percent_val = pct_m.group(1).strip()
+        for row in soup.find_all("tr"):
+            cols = row.find_all("td")
+            if len(cols) < 5:
+                continue
 
-                # Col 3: Subscription (e.g. '5.09x' or '25.8x')
-                sub_raw = self._clean_cell(cols[3])
-                sub_val = "--"
-                if sub_raw and sub_raw != '--':
-                    sub_val = sub_raw if 'x' in sub_raw.lower() else (f"{sub_raw}x" if re.match(r'^[0-9.]+$', sub_raw) else sub_raw)
+            raw_name = self._clean_cell(cols[0].get_text(" ", strip=True))
+            norm = normalize_company_name(raw_name)
+            if not norm:
+                continue
 
-                # Col 4: IPO Price Band (e.g. '162' or '153 to 162')
-                price_raw = self._clean_cell(cols[4])
-                price_clean = "Book Building"
-                if price_raw and price_raw != '--':
-                    p_val = price_raw.replace(' to ', ' - ').replace(' To ', ' - ')
-                    price_clean = p_val if p_val.startswith('₹') else f"₹{p_val}"
+            # Col 1: GMP (e.g. '₹11 (6.79%)5.50 ↓ / 15 ↑' or '₹-- (0.00%)')
+            gmp_raw = self._clean_cell(cols[1].get_text(" ", strip=True))
+            gmp_val = "0.0"
+            percent_val = "0.0%"
+            if gmp_raw and '--' not in gmp_raw:
+                val_m = re.search(r'₹?\s*([0-9]+(?:\.[0-9]+)?)', gmp_raw)
+                if val_m:
+                    gmp_val = val_m.group(1)
+                pct_m = re.search(r'\(([^)]+)\)', gmp_raw)
+                if pct_m:
+                    percent_val = pct_m.group(1).strip()
 
-                results[norm] = {
-                    "name": raw_name,
-                    "price_range": price_clean,
-                    "gmp": gmp_val,
-                    "gmp_percent": percent_val,
-                    "subscription": sub_val,
-                    "rating": "Bullish" if float(gmp_val or 0) > 0 else "Neutral",
-                }
+            # Col 3: Subscription (e.g. '5.09x' or '25.8x')
+            sub_raw = self._clean_cell(cols[3].get_text(" ", strip=True))
+            sub_val = "--"
+            if sub_raw and sub_raw != '--':
+                sub_val = (
+                    sub_raw
+                    if 'x' in sub_raw.lower()
+                    else (f"{sub_raw}x" if re.match(r'^[0-9]+(?:\.[0-9]+)?$', sub_raw) else sub_raw)
+                )
+
+            # Col 4: IPO Price Band (e.g. '162' or '153 to 162')
+            price_raw = self._clean_cell(cols[4].get_text(" ", strip=True))
+            price_clean = "Book Building"
+            if price_raw and price_raw != '--':
+                p_val = price_raw.replace(' to ', ' - ').replace(' To ', ' - ')
+                price_clean = p_val if p_val.startswith('₹') else f"₹{p_val}"
+
+            try:
+                is_bullish = float(gmp_val) > 0
+            except ValueError:
+                is_bullish = False
+
+            results[norm] = {
+                "name": raw_name,
+                "price_range": price_clean,
+                "gmp": gmp_val,
+                "gmp_percent": percent_val,
+                "subscription": sub_val,
+                "rating": "Bullish" if is_bullish else "Neutral",
+            }
         return results
 
 

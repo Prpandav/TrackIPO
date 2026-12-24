@@ -181,7 +181,7 @@ export const Members = () => {
           <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
         </span>
         <span className="font-medium leading-snug">
-          Every PAN is protected with <strong>AES-256 Fernet</strong> encryption
+          Every PAN is protected with <strong>Fernet AES-128</strong> encryption
         </span>
       </div>
 
@@ -338,7 +338,7 @@ export const Members = () => {
         open={showAddModal}
         onClose={closeAddModal}
         title="Add Family Member"
-        description="Encrypted with Fernet AES-256 before saving."
+        description="Encrypted with Fernet AES-128 before saving."
         icon={ShieldCheck}
       >
         {error && (

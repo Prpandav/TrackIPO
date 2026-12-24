@@ -2,11 +2,12 @@
 Admin endpoints — Manage IPO database, manually trigger bulk sweeps, and monitor system health
 """
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, status
+from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.core.dependencies import get_current_admin
+from app.core.limiter import limiter
 from app.db.session import get_db
 from app.db.models import User, Member, IPO, PanIpoLink, AllotmentResult, CheckJob
 from app.schemas.admin import AdminIpoCreate, AdminIpoUpdate, AdminStatsResponse
@@ -113,7 +114,9 @@ async def delete_ipo(
 
 
 @router.post("/ipos/{ipo_id}/trigger-check")
+@limiter.limit("10/minute")
 async def trigger_global_check(
+    request: Request,
     ipo_id: UUID,
     background_tasks: BackgroundTasks,
     admin_user: User = Depends(get_current_admin),

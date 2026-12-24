@@ -1,7 +1,7 @@
 from uuid import UUID
 from datetime import date
 from typing import List, Optional, Union
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class IpoResponse(BaseModel):
@@ -26,4 +26,4 @@ class IpoResponse(BaseModel):
 
 
 class LinkMembersRequest(BaseModel):
-    member_ids: List[Union[UUID, str]]
+    member_ids: List[Union[UUID, str]] = Field(max_length=50)

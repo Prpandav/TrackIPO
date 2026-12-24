@@ -190,7 +190,7 @@ export function DesktopAdminView({
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {stats?.total_users
                 ? `~${(stats.total_members / stats.total_users).toFixed(1)} PANs per account`
-                : 'AES-256 encrypted vault'}
+                : 'Fernet encrypted vault'}
             </p>
           </div>
         </Card>
@@ -530,7 +530,7 @@ export function DesktopAdminView({
                               >
                                 {ipo.short_name}
                               </Link>
-                              {ipo.registrar_url && (
+                              {ipo.registrar_url && /^https?:\/\//i.test(ipo.registrar_url) && (
                                 <a
                                   href={ipo.registrar_url}
                                   target="_blank"

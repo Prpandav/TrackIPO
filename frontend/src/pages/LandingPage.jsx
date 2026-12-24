@@ -103,7 +103,7 @@ const FEATURES = [
   {
     icon: Lock,
     iconTone: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400',
-    title: 'AES-256 Vault',
+    title: 'Fernet Vault',
     description: 'Encrypted with Fernet keys before storage. Never plain text.',
   },
   {
@@ -143,7 +143,7 @@ const FAQS = [
   },
   {
     q: 'Is storing family PAN cards safe?',
-    a: 'Every PAN is encrypted using Fernet AES-256 before hitting PostgreSQL. PANs are never logged in plain text or shared with third parties.',
+    a: 'Every PAN is encrypted using Fernet authenticated encryption (AES-128-CBC + HMAC-SHA256) before hitting PostgreSQL. PANs are never logged in plain text or shared with third parties.',
   },
   {
     q: 'Which registrars are supported?',
@@ -302,7 +302,7 @@ export const LandingPage = () => {
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" /> Free
               </span>
               <span className="inline-flex items-center gap-1">
-                <Lock className="w-3.5 h-3.5 text-blue-500" /> AES-256
+                <Lock className="w-3.5 h-3.5 text-blue-500" /> Fernet Encrypted
               </span>
               <span className="inline-flex items-center gap-1">
                 <Zap className="w-3.5 h-3.5 text-amber-500" /> No CAPTCHA

@@ -91,5 +91,5 @@ class BigshareScraper:
         except httpx.TimeoutException:
             return manual_result("api", "Request timed out connecting to Bigshare")
         except Exception as e:
-            logger.error("Bigshare check error: %s", e)
-            return manual_result("api", str(e))
+            logger.error("Bigshare check error (%s)", type(e).__name__)
+            return manual_result("api", "Unable to fetch status from Bigshare")

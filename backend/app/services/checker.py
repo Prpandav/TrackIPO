@@ -101,12 +101,12 @@ async def run_check_job(job_id: str, ipo_id: str, user_id: str):
                 checked_at = datetime.now(timezone.utc)
                 inc_retry = False
             except Exception as e:
-                logger.error("Check failed for member %s: %s", item["member_id"], e)
+                logger.error("Check failed for member %s (%s)", item["member_id"], type(e).__name__)
                 status_val = "manual_required"
                 lots_val = None
                 shares_val = None
                 method_val = None
-                error_val = str(e)
+                error_val = "Unable to verify allotment status"
                 checked_at = None
                 inc_retry = True
 

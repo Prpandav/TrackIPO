@@ -1,6 +1,7 @@
 """
 FastAPI dependency — get current authenticated user from JWT token
 """
+from uuid import UUID
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +18,7 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    """Decode JWT, fetch user from DB, return User object."""
+    """Decode JWT, validate claims and UUID, fetch active user from DB."""
     token = credentials.credentials
     payload = decode_access_token(token)
 
@@ -27,8 +28,30 @@ async def get_current_user(
             detail="Invalid or expired token",
         )
 
-    user_id = payload.get("sub")
-    result = await db.execute(select(User).where(User.id == user_id, User.is_active == True))
+    # Backwards-compatible: accept legacy tokens without 'type' claim, reject non-access tokens
+    token_type = payload.get("type")
+    if token_type is not None and token_type != "access":
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token type",
+        )
+
+    raw_user_id = payload.get("sub")
+    if not raw_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token subject",
+        )
+
+    try:
+        user_uuid = UUID(str(raw_user_id))
+    except (ValueError, TypeError):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token subject",
+        )
+
+    result = await db.execute(select(User).where(User.id == user_uuid, User.is_active == True))
     user = result.scalar_one_or_none()
 
     if not user:

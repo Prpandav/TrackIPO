@@ -1,9 +1,12 @@
 """
-Email notification service using Brevo (Sendinblue) SMTP via aiosmtplib
+Email notification service using Brevo SMTP via aiosmtplib
 """
+import html
 import logging
+import re
 from email.message import EmailMessage
 from typing import List, Dict, Any
+from urllib.parse import urlparse
 
 import aiosmtplib
 from app.core.config import settings
@@ -11,16 +14,31 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+def _sanitize_header(value: str) -> str:
+    """Strip CR/LF and collapse whitespace to prevent header injection."""
+    return re.sub(r"[\r\n\t]+", " ", str(value or "")).strip()
+
+
+def _safe_http_url(url: str) -> str:
+    parsed = urlparse((url or "").strip())
+    if parsed.scheme.lower() in {"http", "https"} and parsed.netloc:
+        return parsed.geturl()
+    return ""
+
+
 async def send_email(to_email: str, subject: str, html_body: str) -> bool:
     """Send an HTML email via SMTP (Brevo or custom)."""
     if not settings.BREVO_SMTP_USER or not settings.BREVO_SMTP_PASSWORD:
-        logger.warning("SMTP credentials not configured. Skipping email to %s", to_email)
+        logger.warning("SMTP credentials not configured. Skipping email dispatch.")
         return False
 
+    safe_subject = _sanitize_header(subject)
+    safe_from_name = _sanitize_header(settings.FROM_NAME)
+
     message = EmailMessage()
-    message["From"] = f"{settings.FROM_NAME} <{settings.FROM_EMAIL}>"
-    message["To"] = to_email
-    message["Subject"] = subject
+    message["From"] = f"{safe_from_name} <{settings.FROM_EMAIL}>"
+    message["To"] = _sanitize_header(to_email)
+    message["Subject"] = safe_subject
     message.set_content(html_body, subtype="html")
 
     try:
@@ -33,37 +51,56 @@ async def send_email(to_email: str, subject: str, html_body: str) -> bool:
             start_tls=True,
             timeout=15,
         )
-        logger.info("Successfully dispatched email to %s: %s", to_email, subject)
+        logger.info("Email dispatched successfully: %s", safe_subject)
         return True
     except Exception as e:
-        logger.error("Failed to send email to %s: %s", to_email, e)
+        logger.error("Failed to send email (%s)", type(e).__name__)
         return False
 
 
-async def send_allotment_notification(
-    to_email: str,
-    ipo_name: str,
-    results: List[Dict[str, Any]],
-) -> bool:
-    """Format and dispatch IPO allotment check result digest."""
+def build_allotment_email_html(ipo_name: str, results: List[Dict[str, Any]]) -> str:
+    """Build an HTML-escaped allotment digest email body."""
+    safe_ipo_name = html.escape(str(ipo_name or ""), quote=True)
+    safe_dashboard_url = html.escape(_safe_http_url(settings.FRONTEND_URL), quote=True)
+
     rows_html = ""
     for r in results:
-        status_color = "#16a34a" if r.get("status") == "allotted" else "#dc2626" if r.get("status") == "not_allotted" else "#d97706"
-        badge_text = r.get("status", "pending").replace("_", " ").upper()
+        raw_status = str(r.get("status") or "pending")
+        status_color = (
+            "#16a34a"
+            if raw_status == "allotted"
+            else "#dc2626"
+            if raw_status == "not_allotted"
+            else "#d97706"
+        )
+        badge_text = html.escape(raw_status.replace("_", " ").upper(), quote=True)
+        member_name = html.escape(str(r.get("member_name") or ""), quote=True)
+        pan_masked = html.escape(str(r.get("pan_masked") or ""), quote=True)
+        lots_raw = r.get("lots_allotted")
+        lots_text = html.escape(str(lots_raw), quote=True) if lots_raw is not None else "-"
+
         rows_html += f"""
         <tr style="border-bottom: 1px solid #e5e7eb;">
-            <td style="padding: 10px 12px; font-weight: 500;">{r.get('member_name')}</td>
-            <td style="padding: 10px 12px; font-family: monospace;">{r.get('pan_masked')}</td>
+            <td style="padding: 10px 12px; font-weight: 500;">{member_name}</td>
+            <td style="padding: 10px 12px; font-family: monospace;">{pan_masked}</td>
             <td style="padding: 10px 12px;">
                 <span style="color: white; background: {status_color}; padding: 3px 8px; border-radius: 4px; font-size: 12px; font-weight: 600;">
                     {badge_text}
                 </span>
             </td>
-            <td style="padding: 10px 12px;">{r.get('lots_allotted') if r.get('lots_allotted') is not None else '-'}</td>
+            <td style="padding: 10px 12px;">{lots_text}</td>
         </tr>
         """
 
-    html = f"""
+    cta_html = (
+        f'<a href="{safe_dashboard_url}" style="background: #2563eb; color: #ffffff; padding: 10px 20px; '
+        f'text-decoration: none; border-radius: 6px; font-weight: 500; display: inline-block;">'
+        f"Open TrackIPO Dashboard</a>"
+        if safe_dashboard_url
+        else ""
+    )
+
+    return f"""
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
@@ -71,7 +108,7 @@ async def send_allotment_notification(
         <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
             <div style="background: #2563eb; padding: 20px 24px; color: #ffffff;">
                 <h1 style="margin: 0; font-size: 20px;">TrackIPO Allotment Update</h1>
-                <p style="margin: 5px 0 0 0; opacity: 0.9; font-size: 14px;">Results for <strong>{ipo_name}</strong></p>
+                <p style="margin: 5px 0 0 0; opacity: 0.9; font-size: 14px;">Results for <strong>{safe_ipo_name}</strong></p>
             </div>
             <div style="padding: 24px;">
                 <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
@@ -88,9 +125,7 @@ async def send_allotment_notification(
                     </tbody>
                 </table>
                 <div style="margin-top: 24px; text-align: center;">
-                    <a href="{settings.FRONTEND_URL}" style="background: #2563eb; color: #ffffff; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: 500; display: inline-block;">
-                        Open TrackIPO Dashboard
-                    </a>
+                    {cta_html}
                 </div>
             </div>
             <div style="background: #f9fafb; padding: 16px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
@@ -101,5 +136,13 @@ async def send_allotment_notification(
     </html>
     """
 
-    subject = f"TrackIPO: Allotment Status Ready for {ipo_name}"
-    return await send_email(to_email, subject, html)
+
+async def send_allotment_notification(
+    to_email: str,
+    ipo_name: str,
+    results: List[Dict[str, Any]],
+) -> bool:
+    """Format and dispatch IPO allotment check result digest."""
+    body_html = build_allotment_email_html(ipo_name, results)
+    subject = f"TrackIPO: Allotment Status Ready for {_sanitize_header(ipo_name)}"
+    return await send_email(to_email, subject, body_html)

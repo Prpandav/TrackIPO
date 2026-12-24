@@ -1,11 +1,13 @@
 """
-Allotment check endpoints — trigger checking + job status polling
+Allotment check endpoints — trigger checking + job status polling + manual override
 """
 from uuid import UUID
 from datetime import datetime, timezone
+from typing import Literal, Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, and_
 
 from app.core.limiter import limiter
 from app.core.dependencies import get_current_user
@@ -17,6 +19,13 @@ from app.services.checker import run_check_job
 router = APIRouter()
 
 
+class ManualOverrideRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    status: Literal["allotted", "not_allotted"]
+    lots_allotted: Optional[int] = Field(default=None, ge=0, le=1000)
+
+
 @router.post("/ipos/{ipo_id}/check", status_code=202)
 @limiter.limit("20/minute")
 async def trigger_check(
@@ -26,25 +35,44 @@ async def trigger_check(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Trigger allotment checking for all user's linked PANs for this IPO."""
-    # Verify IPO exists
+    """Trigger allotment checking for all active linked PANs for this IPO."""
     ipo_result = await db.execute(select(IPO).where(IPO.id == ipo_id, IPO.is_active == True))
     ipo = ipo_result.scalar_one_or_none()
     if not ipo:
         raise HTTPException(status_code=404, detail="IPO not found")
 
-    # Count linked members
+    # Coalesce duplicate clicks if this user already has an active job for this IPO
+    active_job = (
+        await db.execute(
+            select(CheckJob).where(
+                and_(
+                    CheckJob.ipo_id == ipo_id,
+                    CheckJob.triggered_by == current_user.id,
+                    CheckJob.status.in_(("queued", "running")),
+                )
+            )
+        )
+    ).scalars().first()
+    if active_job:
+        return {
+            "job_id": str(active_job.id),
+            "total_pans": active_job.total_pans,
+            "message": "Allotment check already in progress",
+        }
+
     links_result = await db.execute(
-        select(PanIpoLink).where(
+        select(PanIpoLink)
+        .join(Member, PanIpoLink.member_id == Member.id)
+        .where(
             PanIpoLink.ipo_id == ipo_id,
             PanIpoLink.user_id == current_user.id,
+            Member.is_active == True,
         )
     )
     links = links_result.scalars().all()
     if not links:
         raise HTTPException(status_code=400, detail="No members linked to this IPO")
 
-    # Create check job record
     job = CheckJob(
         ipo_id=ipo_id,
         triggered_by=current_user.id,
@@ -55,7 +83,6 @@ async def trigger_check(
     await db.commit()
     await db.refresh(job)
 
-    # Run checking in background (non-blocking)
     background_tasks.add_task(run_check_job, str(job.id), str(ipo_id), str(current_user.id))
 
     return {
@@ -77,11 +104,10 @@ async def get_ipo_results(
     if not ipo:
         raise HTTPException(status_code=404, detail="IPO not found")
 
-    # Get results for this IPO and user
     results_query = await db.execute(
-        select(AllotmentResult, Member).join(
-            Member, AllotmentResult.member_id == Member.id
-        ).where(
+        select(AllotmentResult, Member)
+        .join(Member, AllotmentResult.member_id == Member.id)
+        .where(
             AllotmentResult.ipo_id == ipo_id,
             AllotmentResult.user_id == current_user.id,
         )
@@ -142,17 +168,20 @@ async def get_job_status(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Poll job progress — call every 5 seconds from frontend."""
-    job_result = await db.execute(select(CheckJob).where(CheckJob.id == job_id))
+    """Poll job progress (strictly scoped to the owning user or admins)."""
+    filters = [CheckJob.id == job_id]
+    if not current_user.is_admin:
+        filters.append(CheckJob.triggered_by == current_user.id)
+
+    job_result = await db.execute(select(CheckJob).where(and_(*filters)))
     job = job_result.scalar_one_or_none()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
 
-    # Get results for this job's IPO and user
     results_query = await db.execute(
-        select(AllotmentResult, Member).join(
-            Member, AllotmentResult.member_id == Member.id
-        ).where(
+        select(AllotmentResult, Member)
+        .join(Member, AllotmentResult.member_id == Member.id)
+        .where(
             AllotmentResult.ipo_id == job.ipo_id,
             AllotmentResult.user_id == current_user.id,
         )
@@ -186,13 +215,15 @@ async def get_job_status(
 
 
 @router.patch("/results/{result_id}")
+@limiter.limit("30/minute")
 async def manual_override(
+    request: Request,
     result_id: UUID,
-    body: dict,
+    body: ManualOverrideRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Manually set allotment result (user override for manual_required cases)."""
+    """Manually set allotment result (validated override for manual_required cases)."""
     res_result = await db.execute(
         select(AllotmentResult).where(
             AllotmentResult.id == result_id,
@@ -203,13 +234,8 @@ async def manual_override(
     if not result:
         raise HTTPException(status_code=404, detail="Result not found")
 
-    allowed_status = {"allotted", "not_allotted"}
-    new_status = body.get("status")
-    if new_status not in allowed_status:
-        raise HTTPException(status_code=400, detail=f"Status must be one of {allowed_status}")
-
-    result.status = new_status
-    result.lots_allotted = body.get("lots_allotted")
+    result.status = body.status
+    result.lots_allotted = body.lots_allotted
     result.check_method = "manual"
     result.manually_set_at = datetime.now(timezone.utc)
     await db.commit()

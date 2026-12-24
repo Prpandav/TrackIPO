@@ -1,28 +1,30 @@
 from uuid import UUID
 from datetime import datetime
 from typing import Union
-from pydantic import BaseModel, EmailStr, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=8, max_length=72)
 
     @field_validator("password")
     @classmethod
-    def password_length(cls, v):
+    def password_strength_and_byte_limit(cls, v: str) -> str:
         if len(v) < 8:
             raise ValueError("Password must be at least 8 characters")
+        if len(v.encode("utf-8")) > 72:
+            raise ValueError("Password must be at most 72 bytes")
         return v
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(min_length=1, max_length=128)
 
 
 class GoogleAuthRequest(BaseModel):
-    credential: str
+    credential: str = Field(min_length=1, max_length=4096)
 
 
 class TokenResponse(BaseModel):
@@ -39,4 +41,3 @@ class UserResponse(BaseModel):
     is_admin: bool
     email_notifications: bool
     created_at: datetime
-

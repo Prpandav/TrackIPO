@@ -127,5 +127,5 @@ class KFintechScraper:
         except httpx.TimeoutException:
             return manual_result("api", "Request timed out connecting to KFintech")
         except Exception as e:
-            logger.error("KFintech check failed: %s", e)
-            return manual_result("api", str(e))
+            logger.error("KFintech check failed (%s)", type(e).__name__)
+            return manual_result("api", "Unable to fetch status from KFintech")

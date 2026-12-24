@@ -70,12 +70,14 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 def create_access_token(user_id: str, is_admin: bool = False) -> str:
     """Create a signed JWT access token."""
-    expire = datetime.now(timezone.utc) + timedelta(hours=settings.JWT_EXPIRE_HOURS)
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(hours=settings.JWT_EXPIRE_HOURS)
     payload = {
         "sub": str(user_id),
         "is_admin": is_admin,
+        "type": "access",
         "exp": expire,
-        "iat": datetime.now(timezone.utc),
+        "iat": now,
     }
     return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
 

@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # App
     ENVIRONMENT: str = "development"
     FRONTEND_URL: str = "http://localhost:5173"
+    TRUST_PROXY_HEADERS: bool = False
 
     # Email (Brevo)
     BREVO_SMTP_HOST: str = "smtp-relay.brevo.com"

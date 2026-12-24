@@ -2,17 +2,20 @@
 Members endpoints — manage family members and their PANs
 """
 from uuid import UUID
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 
 from app.core.dependencies import get_current_user
+from app.core.limiter import limiter
 from app.core.security import encrypt_pan, decrypt_pan, mask_pan_last4, get_pan_last4, validate_pan
 from app.db.session import get_db
 from app.db.models import Member, User
 from app.schemas.members import MemberCreate, MemberUpdate, MemberResponse, MemberPanReveal
 
 router = APIRouter()
+
+MAX_MEMBERS_PER_USER = 50
 
 
 @router.get("", response_model=list[MemberResponse])
@@ -22,30 +25,51 @@ async def list_members(
 ):
     """List all active members for the current user."""
     result = await db.execute(
-        select(Member).where(
+        select(Member)
+        .where(
             Member.user_id == current_user.id,
             Member.is_active == True,
-        ).order_by(Member.created_at)
+        )
+        .order_by(Member.created_at)
     )
     members = result.scalars().all()
     return [_to_response(m) for m in members]
 
 
 @router.post("", response_model=MemberResponse, status_code=201)
+@limiter.limit("20/minute")
 async def create_member(
+    request: Request,
     body: MemberCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     """Add a new family member with their PAN."""
-    pan = body.pan.upper().strip()
+    clean_name = body.name.strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Member name cannot be empty")
 
+    pan = body.pan.upper().strip()
     if not validate_pan(pan):
         raise HTTPException(status_code=400, detail="Invalid PAN format. Expected: AAAAA9999A")
 
+    active_count = (
+        await db.execute(
+            select(func.count(Member.id)).where(
+                Member.user_id == current_user.id,
+                Member.is_active == True,
+            )
+        )
+    ).scalar() or 0
+    if active_count >= MAX_MEMBERS_PER_USER:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Maximum limit of {MAX_MEMBERS_PER_USER} family members reached",
+        )
+
     member = Member(
         user_id=current_user.id,
-        name=body.name.strip(),
+        name=clean_name,
         pan_encrypted=encrypt_pan(pan),
         pan_last4=get_pan_last4(pan),
     )
@@ -56,18 +80,22 @@ async def create_member(
 
 
 @router.get("/{member_id}/pan", response_model=MemberPanReveal)
+@limiter.limit("30/minute")
 async def reveal_pan(
+    request: Request,
     member_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Reveal the full PAN for a member (explicit user action)."""
+    """Reveal the full PAN for an active member (explicit user action)."""
     member = await _get_member_or_404(member_id, current_user.id, db)
     return {"pan": decrypt_pan(member.pan_encrypted)}
 
 
 @router.patch("/{member_id}", response_model=MemberResponse)
+@limiter.limit("30/minute")
 async def update_member(
+    request: Request,
     member_id: UUID,
     body: MemberUpdate,
     current_user: User = Depends(get_current_user),
@@ -75,15 +103,20 @@ async def update_member(
 ):
     """Update member name."""
     member = await _get_member_or_404(member_id, current_user.id, db)
-    if body.name:
-        member.name = body.name.strip()
+    if body.name is not None:
+        clean_name = body.name.strip()
+        if not clean_name:
+            raise HTTPException(status_code=400, detail="Member name cannot be empty")
+        member.name = clean_name
     await db.commit()
     await db.refresh(member)
     return _to_response(member)
 
 
 @router.delete("/{member_id}", status_code=204)
+@limiter.limit("30/minute")
 async def delete_member(
+    request: Request,
     member_id: UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -93,8 +126,6 @@ async def delete_member(
     member.is_active = False
     await db.commit()
 
-
-# ─── Helpers ──────────────────────────────────────────────────────────────────
 
 async def _get_member_or_404(member_id: UUID, user_id, db: AsyncSession) -> Member:
     result = await db.execute(

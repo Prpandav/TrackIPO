@@ -5,11 +5,12 @@ import io
 import csv
 from uuid import UUID
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, desc
 
 from app.core.dependencies import get_current_user
+from app.core.limiter import limiter
 from app.core.security import mask_pan_last4
 from app.db.session import get_db
 from app.db.queries import active_ipo_filter
@@ -159,8 +160,23 @@ async def get_history(
     )
 
 
+_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value) -> str:
+    """Neutralize spreadsheet formula injection in exported CSV text cells."""
+    if value is None:
+        return ""
+    text = str(value)
+    if text and (text.startswith(_FORMULA_PREFIXES) or text.lstrip().startswith(("=", "+", "-", "@"))):
+        return "'" + text
+    return text
+
+
 @router.get("/history/export")
+@limiter.limit("10/minute")
 async def export_history_csv(
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -180,13 +196,13 @@ async def export_history_csv(
 
     for r in rows:
         writer.writerow([
-            r.IPO.name,
-            r.IPO.registrar,
-            r.Member.name,
-            mask_pan_last4(r.Member.pan_last4),
-            r.AllotmentResult.status,
-            r.AllotmentResult.lots_allotted or "",
-            r.AllotmentResult.shares_allotted or "",
+            _sanitize_csv_cell(r.IPO.name),
+            _sanitize_csv_cell(r.IPO.registrar),
+            _sanitize_csv_cell(r.Member.name),
+            _sanitize_csv_cell(mask_pan_last4(r.Member.pan_last4)),
+            _sanitize_csv_cell(r.AllotmentResult.status),
+            r.AllotmentResult.lots_allotted if r.AllotmentResult.lots_allotted is not None else "",
+            r.AllotmentResult.shares_allotted if r.AllotmentResult.shares_allotted is not None else "",
             r.AllotmentResult.checked_at.isoformat() if r.AllotmentResult.checked_at else "",
         ])
 
