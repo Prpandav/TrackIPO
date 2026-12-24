@@ -1,111 +1,121 @@
-# AutoIPO — IPO Allotment Tracker
+# TrackIPO — Family IPO Allotment Tracker
 
-> Automatically check IPO allotment status for multiple family members / PANs in one click.
-
-## What is AutoIPO?
-
-AutoIPO is a web application that eliminates the repetitive manual work of checking IPO allotment status across multiple PAN numbers. Add your family members' PANs once, link them to IPOs they applied for, and get allotment results in one click — with email notifications when results are ready.
+Check IPO allotment status across multiple family PANs in one tap — built mobile-first as an installable PWA, with a full-view desktop Admin Operations Console.
 
 ## Key Features
 
-- 🔐 **Save PANs once** — Encrypted storage, never enter again
-- 👨‍👩‍👧‍👦 **Family management** — Manage multiple members under one account
-- 📋 **IPO tracking** — Know which IPO is open, closing, and allotting
-- ✅ **Bulk allotment check** — Check all PANs for an IPO in one click
-- 📊 **Dashboard** — See all results at a glance
-- 📧 **Email notifications** — Get notified when results are ready
-- 📜 **History** — Full history of past allotment results
-- ✏️ **Manual fallback** — Mark results manually when automation fails
+- **Encrypted Family PAN Vault** — Store PANs once using Fernet authenticated encryption (`AES-128-CBC + HMAC-SHA256`).
+- **One-Tap Bulk Checks** — Check all linked family PANs simultaneously via direct registrar APIs (KFin Technologies, MUFG Link Intime, Bigshare Services).
+- **Live IPO Directory & GMP** — Track active IPOs, price bands, live GMP, subscription, and filter by `All IPOs`, `Applied`, `Allotted`, and `Upcoming`.
+- **Mobile-First PWA** — Installable from the browser; installed apps open straight to the app (or `/login` when signed out) with persistent 30-day sliding sessions.
+- **History & CSV Export** — Full paginated allotment history with spreadsheet-safe CSV export.
+- **Email Alerts** — Optional allotment digest emails via Brevo SMTP.
+- **Admin Operations Console** — Full-view desktop console with KPIs, allotment breakdown, registrar coverage filters, global sweeps, and master IPO CRUD.
 
 ## Tech Stack
 
 | Layer | Technology |
 |---|---|
-| Backend | Python 3.12 + FastAPI |
-| Scheduler | APScheduler (in-process) |
-| Scraping | httpx + BeautifulSoup + EasyOCR |
-| Database | PostgreSQL (Neon.tech) |
-| ORM | SQLAlchemy + Alembic |
-| Auth | JWT + bcrypt |
-| Encryption | Fernet (AES-128) for PAN |
-| Frontend | React 18 + Vite + TailwindCSS |
-| Email | Brevo SMTP |
-| Notifications | Telegram Bot API (V2) |
+| Backend | Python 3.12 + FastAPI + Uvicorn |
+| Database | PostgreSQL (Neon) + SQLAlchemy (Async) + `asyncpg` |
+| Auth & Security | JWT (30-day sliding refresh) + bcrypt + Google OAuth + `slowapi` |
+| PAN Encryption | Fernet (`cryptography` — AES-128-CBC + HMAC-SHA256) |
+| Scrapers & Parsing | `httpx` + BeautifulSoup4 + `lxml` (hardened XML parsing) |
+| Scheduling | APScheduler (in-process: 6h sync/archive, 3h allotment, 30m GMP) |
+| Email | Brevo SMTP (`aiosmtplib`) |
+| Frontend | React 18 + Vite + Tailwind CSS v3 + `lucide-react` |
+| Tests & CI | Python `unittest` (offline security suite) + GitHub Actions |
 
 ## Project Structure
 
-```
+```text
 AutoIPO/
-├── backend/                  # Python FastAPI backend
+├── .github/workflows/ci.yml   # Backend tests + frontend build CI
+├── backend/
 │   ├── app/
-│   │   ├── api/              # Route handlers
-│   │   ├── core/             # Config, security, encryption
-│   │   ├── db/               # Database models, session
-│   │   ├── scrapers/         # Registrar scraper modules
-│   │   ├── scheduler/        # APScheduler jobs
-│   │   ├── services/         # Business logic
-│   │   └── schemas/          # Pydantic request/response schemas
-│   ├── alembic/              # Database migrations
-│   ├── tests/                # Backend tests
-│   ├── requirements.txt
-│   └── main.py
-├── frontend/                 # React frontend
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── hooks/
-│   │   ├── api/              # API client
-│   │   └── store/            # Zustand state
-│   ├── package.json
-│   └── vite.config.js
-└── docs/                     # Project documentation
-    ├── README.md             ← This file
-    ├── SRS.md                # Software Requirements Specification
-    ├── MODEL_CONTEXT.md      # Data models and DB schema
-    ├── API_SPEC.md           # REST API specification
-    ├── SCRAPER_GUIDE.md      # How scrapers work per registrar
-    ├── DEPLOYMENT.md         # How to deploy (local + Render + Vercel)
-    └── CHANGELOG.md          # Version history
+│   │   ├── api/v1/endpoints/  # auth, members, ipos, check, dashboard, settings, admin
+│   │   ├── core/              # config, dependencies, limiter, security
+│   │   ├── db/                # models, session, shared queries
+│   │   ├── scheduler/         # APScheduler background jobs
+│   │   ├── schemas/           # Pydantic request/response schemas
+│   │   ├── scrapers/          # kfintech, linkintime, bigshare, gmp, helpers
+│   │   └── services/          # checker (short-lived DB sessions), email
+│   ├── tests/                 # Offline security & validation unit tests
+│   ├── create_admin.py
+│   ├── generate_keys.py
+│   ├── sync_real_ipos.py
+│   ├── main.py
+│   └── requirements.txt
+├── frontend/
+│   ├── public/                # manifest.json, icon.svg
+│   └── src/
+│       ├── api/               # Axios client with auth-expiry handling
+│       ├── components/        # Navbar, BottomNav, AuthLayout, ui/, admin/
+│       ├── context/           # AuthContext, ThemeContext, ToastContext
+│       ├── hooks/             # useJobPoller
+│       ├── pages/             # Landing, Login, Register, Dashboard, Ipos, IpoStatus, Members, History, Settings, Admin
+│       └── utils/             # format helpers, PWA standalone detection
+└── docs/
 ```
 
-## Quick Start (Local Development)
+## Local Development
 
-### Prerequisites
-- Python 3.12+
-- Node.js 18+
-- Git
+### 1. Backend (`http://localhost:8000`)
 
-### Backend Setup
-```bash
+```powershell
 cd backend
 python -m venv venv
-venv\Scripts\activate        # Windows
+.\venv\Scripts\Activate.ps1    # Windows (source venv/bin/activate on macOS/Linux)
 pip install -r requirements.txt
-cp .env.example .env         # Fill in your credentials
-alembic upgrade head         # Run DB migrations
-python main.py               # Start backend at http://localhost:8000
+cp .env.example .env           # Fill in DATABASE_URL, FERNET_KEY, JWT_SECRET_KEY, GOOGLE_CLIENT_ID
+python generate_keys.py        # Helper to generate FERNET_KEY & JWT_SECRET_KEY
+python main.py
 ```
 
-### Frontend Setup
-```bash
+Create or promote an admin user (using `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `backend/.env`):
+
+```powershell
+python create_admin.py
+```
+
+### 2. Frontend (`http://localhost:5173`)
+
+```powershell
 cd frontend
 npm install
-cp .env.example .env.local   # Fill in backend URL
-npm run dev                  # Start frontend at http://localhost:5173
+cp .env.example .env.local     # Set VITE_API_URL and VITE_GOOGLE_CLIENT_ID
+npm run dev
 ```
 
-## Environment Variables
+## Testing & Build
 
-See `backend/.env.example` and `frontend/.env.example` for all required variables.
+```powershell
+# Backend syntax & security tests (runs offline, no DB required)
+cd backend
+python -m compileall -q app tests
+python -m unittest discover -s tests -v
+
+# Frontend production build
+cd frontend
+npm run build
+```
+
+## Production Environment Notes
+
+- **`JWT_EXPIRE_HOURS=720`** — 30-day sessions with automatic sliding refresh via `POST /api/v1/auth/refresh`.
+- **`TRUST_PROXY_HEADERS=true`** — set behind a trusted reverse proxy (e.g., Render) so rate limits key on the real client IP.
+- **`GOOGLE_CLIENT_ID`** — required for Google sign-in (`/api/v1/auth/google` fails closed with `503` if unset).
+- **`ENVIRONMENT=production`** — disables Swagger docs, tightens CORS (removes localhost), and enables HSTS headers.
+- **Database schema** — `Base.metadata.create_all()` only runs when `ENVIRONMENT=development`. Apply schema changes explicitly in production PostgreSQL.
 
 ## Deployment
 
-- **Backend:** Render.com (free web service)
-- **Frontend:** Vercel (free)
-- **Database:** Neon.tech (free PostgreSQL)
+- **Backend:** Render (Python web service)
+- **Frontend:** Vercel (SPA rewrites configured in `frontend/vercel.json`)
+- **Database:** Neon PostgreSQL
 
-See [DEPLOYMENT.md](docs/DEPLOYMENT.md) for full instructions.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for deployment details.
 
 ## License
 
-Private — Personal/Family use. Not open source yet.
+Private — personal and family use.
