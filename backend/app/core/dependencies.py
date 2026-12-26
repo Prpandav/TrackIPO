@@ -60,6 +60,21 @@ async def get_current_user(
             detail="User not found or deactivated",
         )
 
+    # Server-side JWT revocation: legacy tokens without 'tv' default to 0 so active
+    # users stay signed in until their first password reset or logout-all (tv -> 1+).
+    raw_tv = payload.get("tv", 0)
+    if isinstance(raw_tv, bool) or not isinstance(raw_tv, int):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token version",
+        )
+    user_tv = int(getattr(user, "token_version", 0) or 0)
+    if raw_tv != user_tv:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session expired or revoked. Please sign in again.",
+        )
+
     return user
 
 

@@ -37,9 +37,5 @@ class Settings(BaseSettings):
     # Google OAuth
     GOOGLE_CLIENT_ID: str = ""
 
-    # Optional V2
-    TELEGRAM_BOT_TOKEN: str = ""
-    TWOCAPTCHA_API_KEY: str = ""
-
 
 settings = Settings()

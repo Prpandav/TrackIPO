@@ -46,6 +46,19 @@ def get_pan_last4(pan: str) -> str:
     return pan.upper()[-4:]
 
 
+def compute_pan_hash(pan: str) -> str:
+    """Compute a domain-separated HMAC-SHA256 blind index for duplicate PAN detection.
+    Derived from FERNET_KEY (not JWT_SECRET_KEY) so JWT rotation does not break lookups.
+    """
+    normalized = pan.upper().strip()
+    subkey = hmac.new(
+        settings.FERNET_KEY.encode("utf-8"),
+        b"trackipo:pan_hash:v1",
+        hashlib.sha256,
+    ).digest()
+    return hmac.new(subkey, normalized.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 # ─── PAN validation ──────────────────────────────────────────────────────────
 
 PAN_REGEX = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]{1}$")
@@ -70,14 +83,19 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 # ─── JWT tokens ──────────────────────────────────────────────────────────────
 
-def create_access_token(user_id: str, is_admin: bool = False) -> str:
-    """Create a signed JWT access token."""
+def create_access_token(
+    user_id: str,
+    is_admin: bool = False,
+    token_version: int = 0,
+) -> str:
+    """Create a signed JWT access token bound to the user's token_version."""
     now = datetime.now(timezone.utc)
     expire = now + timedelta(hours=settings.JWT_EXPIRE_HOURS)
     payload = {
         "sub": str(user_id),
         "is_admin": is_admin,
         "type": "access",
+        "tv": int(token_version),
         "exp": expire,
         "iat": now,
     }

@@ -43,8 +43,12 @@ _DUMMY_PASSWORD_HASH = hash_password("trackipo-timing-equalizer-placeholder")
 
 
 def _issue_token_response(user: User) -> dict:
-    """Create a JWT access token response using configured expiry."""
-    token = create_access_token(str(user.id), is_admin=user.is_admin)
+    """Create a JWT access token response using configured expiry and token_version."""
+    token = create_access_token(
+        str(user.id),
+        is_admin=user.is_admin,
+        token_version=int(getattr(user, "token_version", 0) or 0),
+    )
     return {
         "access_token": token,
         "token_type": "bearer",
@@ -206,6 +210,19 @@ async def refresh_token(request: Request, current_user: User = Depends(get_curre
     return _issue_token_response(current_user)
 
 
+@router.post("/logout-all")
+@limiter.limit("10/minute")
+async def logout_all_devices(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Revoke all active JWT sessions for the current user across every device."""
+    current_user.token_version = int(getattr(current_user, "token_version", 0) or 0) + 1
+    await db.commit()
+    return {"message": "Signed out from all devices."}
+
+
 @router.post("/forgot-password")
 @limiter.limit("3/minute")
 async def forgot_password(
@@ -260,6 +277,7 @@ async def reset_password(
         raise HTTPException(status_code=400, detail="Invalid or expired password reset link")
 
     user.hashed_password = hash_password(body.new_password)
+    user.token_version = int(getattr(user, "token_version", 0) or 0) + 1
     await db.commit()
     return {"message": "Password updated successfully. You can now sign in."}
 

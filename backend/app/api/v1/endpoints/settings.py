@@ -19,7 +19,6 @@ async def get_settings(current_user: User = Depends(get_current_user)):
     return SettingsResponse(
         email=current_user.email,
         email_notifications=current_user.email_notifications,
-        telegram_chat_id=current_user.telegram_chat_id,
     )
 
 
@@ -29,11 +28,9 @@ async def update_settings(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Update notification preferences and optional Telegram identifier."""
+    """Update notification preferences."""
     if body.email_notifications is not None:
         current_user.email_notifications = body.email_notifications
-    if body.telegram_chat_id is not None:
-        current_user.telegram_chat_id = body.telegram_chat_id
 
     await db.commit()
     await db.refresh(current_user)
@@ -41,7 +38,6 @@ async def update_settings(
     return SettingsResponse(
         email=current_user.email,
         email_notifications=current_user.email_notifications,
-        telegram_chat_id=current_user.telegram_chat_id,
     )
 
 

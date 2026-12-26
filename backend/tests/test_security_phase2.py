@@ -319,8 +319,9 @@ class TestValidationAndLimits(unittest.TestCase):
             LoginRequest(email="a@b.com", password="a" * 129)
         with self.assertRaises(ValidationError):
             MemberCreate(name="x" * 101, pan="ABCDE1234F")
-        with self.assertRaises(ValidationError):
-            SettingsUpdate(telegram_chat_id="1" * 51)
+        # SettingsUpdate accepts valid boolean and ignores legacy removed V2 fields cleanly
+        self.assertFalse(SettingsUpdate(email_notifications=False).email_notifications)
+        self.assertTrue(SettingsUpdate(email_notifications=True, telegram_chat_id="legacy").email_notifications)
         with self.assertRaises(ValidationError):
             LinkMembersRequest(member_ids=[str(uuid4()) for _ in range(51)])
 

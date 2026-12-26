@@ -42,7 +42,6 @@ export const Settings = () => {
   const navigate = useNavigate();
 
   const [emailNotifications, setEmailNotifications] = useState(true);
-  const [telegramChatId, setTelegramChatId] = useState('');
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -51,7 +50,6 @@ export const Settings = () => {
       try {
         const res = await apiClient.get('/settings');
         setEmailNotifications(res.data.email_notifications);
-        setTelegramChatId(res.data.telegram_chat_id || '');
       } catch (err) {
         console.error('Failed to load settings:', err);
       }
@@ -64,7 +62,6 @@ export const Settings = () => {
     try {
       await apiClient.patch('/settings', {
         email_notifications: val,
-        telegram_chat_id: telegramChatId.trim() || null,
       });
       showToast(`Email alerts ${val ? 'enabled' : 'disabled'}`, 'success');
     } catch (err) {

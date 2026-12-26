@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean, Column, Date, DateTime, ForeignKey,
-    Integer, String, Text, UniqueConstraint,
+    Index, Integer, String, Text, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import relationship
@@ -29,7 +29,7 @@ class User(Base):
     is_active = Column(Boolean, default=True)
     is_admin = Column(Boolean, default=False)
     email_notifications = Column(Boolean, default=True)
-    telegram_chat_id = Column(String(50), nullable=True)
+    token_version = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), default=utcnow)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -42,11 +42,21 @@ class User(Base):
 
 class Member(Base):
     __tablename__ = "members"
+    __table_args__ = (
+        Index(
+            "uq_members_user_pan_hash_active",
+            "user_id",
+            "pan_hash",
+            unique=True,
+            postgresql_where=text("is_active = true AND pan_hash IS NOT NULL"),
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     name = Column(String(100), nullable=False)
     pan_encrypted = Column(Text, nullable=False)   # Fernet-encrypted full PAN
+    pan_hash = Column(String(64), nullable=True, index=True)  # HMAC-SHA256 blind index
     pan_last4 = Column(String(4), nullable=False)  # Last 4 chars plain (for masking display)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)

@@ -3,12 +3,20 @@ Members endpoints — manage family members and their PANs
 """
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Request
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.core.dependencies import get_current_user
 from app.core.limiter import limiter
-from app.core.security import encrypt_pan, decrypt_pan, mask_pan_last4, get_pan_last4, validate_pan
+from app.core.security import (
+    compute_pan_hash,
+    decrypt_pan,
+    encrypt_pan,
+    get_pan_last4,
+    mask_pan_last4,
+    validate_pan,
+)
 from app.db.session import get_db
 from app.db.models import Member, User
 from app.schemas.members import MemberCreate, MemberUpdate, MemberResponse, MemberPanReveal
@@ -53,6 +61,44 @@ async def create_member(
     if not validate_pan(pan):
         raise HTTPException(status_code=400, detail="Invalid PAN format. Expected: AAAAA9999A")
 
+    pan_hash = compute_pan_hash(pan)
+    pan_last4 = get_pan_last4(pan)
+
+    # Fast path: duplicate check against HMAC blind index
+    dup_res = await db.execute(
+        select(Member.id).where(
+            Member.user_id == current_user.id,
+            Member.is_active == True,
+            Member.pan_hash == pan_hash,
+        )
+    )
+    if dup_res.scalars().first() is not None:
+        raise HTTPException(
+            status_code=409,
+            detail="This PAN is already added to your family list",
+        )
+
+    # Legacy safety net: check any pre-backfill active rows sharing the same last 4 chars
+    legacy_res = await db.execute(
+        select(Member).where(
+            Member.user_id == current_user.id,
+            Member.is_active == True,
+            Member.pan_hash.is_(None),
+            Member.pan_last4 == pan_last4,
+        )
+    )
+    for legacy_member in legacy_res.scalars().all():
+        try:
+            if decrypt_pan(legacy_member.pan_encrypted).upper().strip() == pan:
+                raise HTTPException(
+                    status_code=409,
+                    detail="This PAN is already added to your family list",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            continue
+
     active_count = (
         await db.execute(
             select(func.count(Member.id)).where(
@@ -71,10 +117,18 @@ async def create_member(
         user_id=current_user.id,
         name=clean_name,
         pan_encrypted=encrypt_pan(pan),
-        pan_last4=get_pan_last4(pan),
+        pan_hash=pan_hash,
+        pan_last4=pan_last4,
     )
     db.add(member)
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="This PAN is already added to your family list",
+        )
     await db.refresh(member)
     return _to_response(member)
 
