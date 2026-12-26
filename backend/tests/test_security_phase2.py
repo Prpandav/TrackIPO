@@ -66,6 +66,7 @@ from app.services.email import (
     _sanitize_header,
     build_allotment_email_html,
     build_password_reset_email_html,
+    send_email,
 )
 
 
@@ -489,6 +490,42 @@ class TestPasswordResetFlow(unittest.TestCase):
             ResetPasswordRequest(token="tok", new_password="short")
         with self.assertRaises(ValidationError):
             ResetPasswordRequest(token="tok", new_password="₹" * 25)
+
+    def test_send_email_prefers_brevo_http_api_when_configured(self):
+        mock_resp = MagicMock(status_code=201)
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_resp)
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with patch.object(settings, "BREVO_API_KEY", "xkeysib-test-key"), \
+             patch.object(settings, "FROM_EMAIL", "verified@example.com"), \
+             patch("app.services.email.httpx.AsyncClient", return_value=mock_cm), \
+             patch("app.services.email.aiosmtplib.send", new_callable=AsyncMock) as mock_smtp:
+            ok = asyncio.run(send_email("user@example.com", "Reset\r\nSubject", "<p>Hi</p>"))
+
+        self.assertTrue(ok)
+        mock_smtp.assert_not_called()
+        call_kwargs = mock_client.post.call_args.kwargs
+        self.assertEqual(call_kwargs["headers"]["api-key"], "xkeysib-test-key")
+        self.assertEqual(call_kwargs["json"]["sender"]["email"], "verified@example.com")
+        self.assertEqual(call_kwargs["json"]["to"], [{"email": "user@example.com"}])
+        self.assertNotIn("\r", call_kwargs["json"]["subject"])
+
+    def test_send_email_brevo_api_handles_non_2xx(self):
+        mock_resp = MagicMock(status_code=401)
+        mock_client = AsyncMock()
+        mock_client.post = AsyncMock(return_value=mock_resp)
+        mock_cm = AsyncMock()
+        mock_cm.__aenter__.return_value = mock_client
+        mock_cm.__aexit__.return_value = False
+
+        with patch.object(settings, "BREVO_API_KEY", "bad-key"), \
+             patch("app.services.email.httpx.AsyncClient", return_value=mock_cm):
+            ok = asyncio.run(send_email("user@example.com", "Test", "<p>Hi</p>"))
+
+        self.assertFalse(ok)
 
 
 if __name__ == "__main__":

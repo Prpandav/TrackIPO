@@ -1,5 +1,6 @@
 """
-Email notification service using Brevo SMTP via aiosmtplib
+Email notification service using Brevo HTTP API (port 443, works on Render Free Tier)
+with SMTP fallback via aiosmtplib for local development or paid hosts.
 """
 import html
 import logging
@@ -9,9 +10,12 @@ from typing import List, Dict, Any
 from urllib.parse import urlparse
 
 import aiosmtplib
+import httpx
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
 
 
 def _sanitize_header(value: str) -> str:
@@ -26,10 +30,43 @@ def _safe_http_url(url: str) -> str:
     return ""
 
 
+async def _send_via_brevo_api(to_email: str, subject: str, html_body: str) -> bool:
+    """Send transactional email via Brevo REST API v3 over HTTPS (port 443)."""
+    payload = {
+        "sender": {
+            "name": _sanitize_header(settings.FROM_NAME),
+            "email": _sanitize_header(settings.FROM_EMAIL),
+        },
+        "to": [{"email": _sanitize_header(to_email)}],
+        "subject": _sanitize_header(subject),
+        "htmlContent": html_body,
+    }
+    headers = {
+        "accept": "application/json",
+        "content-type": "application/json",
+        "api-key": settings.BREVO_API_KEY.strip(),
+    }
+
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            resp = await client.post(BREVO_API_URL, json=payload, headers=headers)
+        if 200 <= resp.status_code < 300:
+            logger.info("Email dispatched via Brevo API: %s", _sanitize_header(subject))
+            return True
+        logger.error("Brevo API returned HTTP %d", resp.status_code)
+        return False
+    except Exception as e:
+        logger.error("Failed to send email via Brevo API (%s)", type(e).__name__)
+        return False
+
+
 async def send_email(to_email: str, subject: str, html_body: str) -> bool:
-    """Send an HTML email via SMTP (Brevo or custom)."""
+    """Send an HTML email via Brevo HTTP API if configured, otherwise SMTP."""
+    if settings.BREVO_API_KEY.strip():
+        return await _send_via_brevo_api(to_email, subject, html_body)
+
     if not settings.BREVO_SMTP_USER or not settings.BREVO_SMTP_PASSWORD:
-        logger.warning("SMTP credentials not configured. Skipping email dispatch.")
+        logger.warning("No email credentials configured (BREVO_API_KEY or SMTP). Skipping dispatch.")
         return False
 
     safe_subject = _sanitize_header(subject)
@@ -51,10 +88,10 @@ async def send_email(to_email: str, subject: str, html_body: str) -> bool:
             start_tls=True,
             timeout=15,
         )
-        logger.info("Email dispatched successfully: %s", safe_subject)
+        logger.info("Email dispatched via SMTP: %s", safe_subject)
         return True
     except Exception as e:
-        logger.error("Failed to send email (%s)", type(e).__name__)
+        logger.error("Failed to send email via SMTP (%s)", type(e).__name__)
         return False
 
 

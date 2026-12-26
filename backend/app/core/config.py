@@ -21,7 +21,8 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = "http://localhost:5173"
     TRUST_PROXY_HEADERS: bool = False
 
-    # Email (Brevo)
+    # Email (Brevo HTTP API for Render/cloud free tier + SMTP fallback for local dev)
+    BREVO_API_KEY: str = ""
     BREVO_SMTP_HOST: str = "smtp-relay.brevo.com"
     BREVO_SMTP_PORT: int = 587
     BREVO_SMTP_USER: str = ""
