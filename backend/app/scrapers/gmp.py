@@ -5,10 +5,11 @@ from free Indian IPO market trackers with caching and fuzzy company matching.
 Production-ready: 100% live scraped data, zero mock/fallback data, zero emojis.
 """
 import asyncio
-import re
-import time
+from datetime import date, datetime
 import html
 import logging
+import re
+import time
 from typing import Dict, Any, Optional
 
 import httpx
@@ -20,13 +21,127 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_SECONDS = 1800
 MAX_GMP_BYTES = 2 * 1024 * 1024  # 2 MB cap
 
-EMPTY_GMP = {
+EMPTY_GMP: Dict[str, Any] = {
     "price_range": None,
     "gmp": None,
     "gmp_percent": None,
     "subscription": None,
     "rating": None,
+    "open_date": None,
+    "close_date": None,
+    "allotment_date": None,
+    "listing_date": None,
 }
+
+DEFAULT_COL_MAP = {
+    "name": 0,
+    "gmp": 1,
+    "sub": 3,
+    "price": 4,
+}
+
+
+def _parse_ipo_date(
+    raw: str,
+    *,
+    today: Optional[date] = None,
+    _allow_search: bool = True,
+) -> Optional[date]:
+    """Parse common Indian IPO feed date strings into a date object."""
+    if not raw:
+        return None
+    text = re.sub(r'\(.*?\)', '', str(raw))
+    text = text.replace('*', '').strip()
+    if not text or text.lower() in {"--", "-", "tba", "tbd", "na", "n/a", "none"}:
+        return None
+
+    ref = today or date.today()
+
+    # 1. Explicit year formats
+    for fmt in (
+        "%d-%b-%Y", "%d %b %Y", "%d-%B-%Y", "%d %B %Y", "%d-%b-%y", "%d %b %y",
+        "%b %d, %Y", "%b %d %Y", "%B %d, %Y", "%B %d %Y",
+        "%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y",
+    ):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+
+    # 2. Yearless formats (append explicit candidate years to support Feb 29 and avoid Python 3.15 warnings)
+    for fmt in ("%d-%b", "%d %b", "%d-%B", "%d %B", "%b %d", "%B %d"):
+        candidates = []
+        for yr in (ref.year - 1, ref.year, ref.year + 1):
+            try:
+                candidates.append(datetime.strptime(f"{text} {yr}", f"{fmt} %Y").date())
+            except ValueError:
+                continue
+        if candidates:
+            return min(candidates, key=lambda d: abs((d - ref).days))
+
+    # 3. Embedded day-month fallback (e.g. "Mon, 26-Dec" or "26 Dec tentative")
+    if _allow_search:
+        m = re.search(r'\b(\d{1,2})[\s-]+([A-Za-z]{3,9})(?:[\s,-]+(\d{2,4}))?\b', text)
+        if m:
+            day_s, mon_s, yr_s = m.groups()
+            rebuilt = f"{day_s}-{mon_s}-{yr_s}" if yr_s else f"{day_s}-{mon_s}"
+            return _parse_ipo_date(rebuilt, today=ref, _allow_search=False)
+
+    return None
+
+
+def _map_table_headers(header_texts: list[str]) -> Dict[str, int]:
+    """Map normalized InvestorGain table header names to column indices."""
+    col_map: Dict[str, int] = {}
+    for idx, raw_header in enumerate(header_texts):
+        h = re.sub(r'[^a-z0-9]+', ' ', (raw_header or "").lower()).strip()
+        if not h:
+            continue
+        if "name" not in col_map and (h in {"name", "ipo", "ipo name", "company"} or "company" in h or "name" in h):
+            col_map["name"] = idx
+        elif "gmp" not in col_map and "gmp" in h:
+            col_map["gmp"] = idx
+        elif "sub" not in col_map and (h == "sub" or h.startswith("sub ") or "subscription" in h):
+            col_map["sub"] = idx
+        elif "price" not in col_map and (h == "price" or "price band" in h or "ipo price" in h):
+            col_map["price"] = idx
+        elif "open" not in col_map and (h == "open" or h == "open dt" or "open date" in h):
+            col_map["open"] = idx
+        elif "close" not in col_map and (h == "close" or h == "close dt" or "close date" in h):
+            col_map["close"] = idx
+        elif "allotment" not in col_map and ("boa" in h or "allotment" in h or "allot dt" in h):
+            col_map["allotment"] = idx
+        elif "listing" not in col_map and "est" not in h and ("listing" in h or h == "list dt"):
+            col_map["listing"] = idx
+    return col_map
+
+
+def match_gmp_entry(
+    all_gmp: Dict[str, Dict[str, Any]],
+    short_name: str,
+    full_name: str,
+) -> Dict[str, Any]:
+    """Match an IPO against a pre-fetched GMP map without network I/O."""
+    if not all_gmp:
+        return dict(EMPTY_GMP)
+
+    norm_short = normalize_company_name(short_name)
+    norm_full = normalize_company_name(full_name)
+
+    # 1. Exact normalized match
+    if norm_short in all_gmp:
+        return all_gmp[norm_short]
+    if norm_full in all_gmp:
+        return all_gmp[norm_full]
+
+    # 2. Substring matching
+    for key, val in all_gmp.items():
+        if (len(key) >= 4 and (key in norm_full or key in norm_short)) or \
+           (len(norm_full) >= 4 and norm_full in key) or \
+           (len(norm_short) >= 4 and norm_short in key):
+            return val
+
+    return dict(EMPTY_GMP)
 
 
 def normalize_company_name(name: str) -> str:
@@ -85,26 +200,7 @@ class GmpScraper:
     async def get_gmp_for_ipo(self, short_name: str, full_name: str) -> Dict[str, Any]:
         """Lookup live GMP for an IPO. Returns None for fields if not in market feed."""
         all_gmp = await self.get_all_gmp()
-        if not all_gmp:
-            return dict(EMPTY_GMP)
-
-        norm_short = normalize_company_name(short_name)
-        norm_full = normalize_company_name(full_name)
-
-        # 1. Exact normalized match
-        if norm_short in all_gmp:
-            return all_gmp[norm_short]
-        if norm_full in all_gmp:
-            return all_gmp[norm_full]
-
-        # 2. Substring matching
-        for key, val in all_gmp.items():
-            if (len(key) >= 4 and (key in norm_full or key in norm_short)) or \
-               (len(norm_full) >= 4 and norm_full in key) or \
-               (len(norm_short) >= 4 and norm_short in key):
-                return val
-
-        return dict(EMPTY_GMP)
+        return match_gmp_entry(all_gmp, short_name, full_name)
 
     async def _fetch_live_gmp(self) -> Optional[Dict[str, Dict[str, Any]]]:
         """Fetch and scrape live GMP table from public market feeds."""
@@ -133,63 +229,107 @@ class GmpScraper:
         s = re.sub(r'&#128293;?', '', s)
         return re.sub(r'\s+', ' ', s).strip()
 
-    def _parse_investorgain_table(self, html_content: str) -> Dict[str, Dict[str, Any]]:
-        """Parse HTML table rows safely using BeautifulSoup (avoids regex ReDoS)."""
+    def _get_col_text(self, cols: list, col_map: Dict[str, int], key: str) -> str:
+        idx = col_map.get(key)
+        if idx is None or idx >= len(cols):
+            return ""
+        return self._clean_cell(cols[idx].get_text(" ", strip=True))
+
+    def _parse_investorgain_table(
+        self,
+        html_content: str,
+        *,
+        today: Optional[date] = None,
+    ) -> Dict[str, Dict[str, Any]]:
+        """Parse HTML table rows safely using BeautifulSoup with header-based mapping."""
         results: Dict[str, Dict[str, Any]] = {}
         soup = BeautifulSoup(html_content[:MAX_GMP_BYTES], "lxml")
+        tables = soup.find_all("table") or [soup]
+        ref_date = today or date.today()
 
-        for row in soup.find_all("tr"):
-            cols = row.find_all("td")
-            if len(cols) < 5:
-                continue
+        for table in tables:
+            col_map = dict(DEFAULT_COL_MAP)
+            using_default_map = True
 
-            raw_name = self._clean_cell(cols[0].get_text(" ", strip=True))
-            norm = normalize_company_name(raw_name)
-            if not norm:
-                continue
+            for header_row in table.find_all("tr"):
+                headers = header_row.find_all("th")
+                if not headers:
+                    continue
+                detected = _map_table_headers([th.get_text(" ", strip=True) for th in headers])
+                if "name" in detected and len(detected) >= 2:
+                    col_map = detected
+                    using_default_map = False
+                    break
 
-            # Col 1: GMP (e.g. '₹11 (6.79%)5.50 ↓ / 15 ↑' or '₹-- (0.00%)')
-            gmp_raw = self._clean_cell(cols[1].get_text(" ", strip=True))
-            gmp_val = "0.0"
-            percent_val = "0.0%"
-            if gmp_raw and '--' not in gmp_raw:
-                val_m = re.search(r'₹?\s*([0-9]+(?:\.[0-9]+)?)', gmp_raw)
-                if val_m:
-                    gmp_val = val_m.group(1)
-                pct_m = re.search(r'\(([^)]+)\)', gmp_raw)
-                if pct_m:
-                    percent_val = pct_m.group(1).strip()
+            for row in table.find_all("tr"):
+                cols = row.find_all("td")
+                if not cols:
+                    continue
+                if using_default_map and len(cols) < 5:
+                    continue
+                if col_map["name"] >= len(cols):
+                    continue
 
-            # Col 3: Subscription (e.g. '5.09x' or '25.8x')
-            sub_raw = self._clean_cell(cols[3].get_text(" ", strip=True))
-            sub_val = "--"
-            if sub_raw and sub_raw != '--':
-                sub_val = (
-                    sub_raw
-                    if 'x' in sub_raw.lower()
-                    else (f"{sub_raw}x" if re.match(r'^[0-9]+(?:\.[0-9]+)?$', sub_raw) else sub_raw)
-                )
+                raw_name = self._get_col_text(cols, col_map, "name")
+                norm = normalize_company_name(raw_name)
+                if not norm:
+                    continue
 
-            # Col 4: IPO Price Band (e.g. '162' or '153 to 162')
-            price_raw = self._clean_cell(cols[4].get_text(" ", strip=True))
-            price_clean = "Book Building"
-            if price_raw and price_raw != '--':
-                p_val = price_raw.replace(' to ', ' - ').replace(' To ', ' - ')
-                price_clean = p_val if p_val.startswith('₹') else f"₹{p_val}"
+                # GMP (e.g. '₹11 (6.79%)5.50 ↓ / 15 ↑' or '₹-- (0.00%)')
+                gmp_raw = self._get_col_text(cols, col_map, "gmp")
+                gmp_val = "0.0"
+                percent_val = "0.0%"
+                if gmp_raw and '--' not in gmp_raw:
+                    val_m = re.search(r'₹?\s*([0-9]+(?:\.[0-9]+)?)', gmp_raw)
+                    if val_m:
+                        gmp_val = val_m.group(1)
+                    pct_m = re.search(r'\(([^)]+)\)', gmp_raw)
+                    if pct_m:
+                        percent_val = pct_m.group(1).strip()
 
-            try:
-                is_bullish = float(gmp_val) > 0
-            except ValueError:
-                is_bullish = False
+                # Subscription (e.g. '5.09x' or '25.8x')
+                sub_raw = self._get_col_text(cols, col_map, "sub")
+                sub_val = "--"
+                if sub_raw and sub_raw != '--':
+                    sub_val = (
+                        sub_raw
+                        if 'x' in sub_raw.lower()
+                        else (f"{sub_raw}x" if re.match(r'^[0-9]+(?:\.[0-9]+)?$', sub_raw) else sub_raw)
+                    )
 
-            results[norm] = {
-                "name": raw_name,
-                "price_range": price_clean,
-                "gmp": gmp_val,
-                "gmp_percent": percent_val,
-                "subscription": sub_val,
-                "rating": "Bullish" if is_bullish else "Neutral",
-            }
+                # IPO Price Band (e.g. '162' or '153 to 162')
+                price_raw = self._get_col_text(cols, col_map, "price")
+                price_clean = "Book Building"
+                if price_raw and price_raw != '--':
+                    p_val = price_raw.replace(' to ', ' - ').replace(' To ', ' - ')
+                    price_clean = p_val if p_val.startswith('₹') else f"₹{p_val}"
+
+                # Schedule dates (present when table headers include Open/Close/BoA Dt/Listing)
+                open_dt = _parse_ipo_date(self._get_col_text(cols, col_map, "open"), today=ref_date)
+                close_dt = _parse_ipo_date(self._get_col_text(cols, col_map, "close"), today=ref_date)
+                if open_dt and close_dt and open_dt > close_dt:
+                    open_dt = None
+                    close_dt = None
+                allotment_dt = _parse_ipo_date(self._get_col_text(cols, col_map, "allotment"), today=ref_date)
+                listing_dt = _parse_ipo_date(self._get_col_text(cols, col_map, "listing"), today=ref_date)
+
+                try:
+                    is_bullish = float(gmp_val) > 0
+                except ValueError:
+                    is_bullish = False
+
+                results[norm] = {
+                    "name": raw_name,
+                    "price_range": price_clean,
+                    "gmp": gmp_val,
+                    "gmp_percent": percent_val,
+                    "subscription": sub_val,
+                    "rating": "Bullish" if is_bullish else "Neutral",
+                    "open_date": open_dt,
+                    "close_date": close_dt,
+                    "allotment_date": allotment_dt,
+                    "listing_date": listing_dt,
+                }
         return results
 
 

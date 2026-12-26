@@ -16,7 +16,7 @@ from sqlalchemy import select, and_, or_
 from app.db.models import IPO, PanIpoLink, CheckJob
 from app.db.session import AsyncSessionLocal
 from app.scrapers.bigshare import BigshareScraper
-from app.scrapers.gmp import gmp_scraper
+from app.scrapers.gmp import gmp_scraper, match_gmp_entry
 from app.scrapers.kfintech import KFintechScraper
 from app.scrapers.linkintime import LinkIntimeScraper
 from app.services.checker import run_check_job
@@ -53,6 +53,88 @@ REGISTRAR_SYNC_TARGETS = [
 ]
 
 
+DATE_FIELDS = ("open_date", "close_date", "allotment_date", "listing_date")
+
+
+def derive_ipo_status(
+    open_date: Optional[date] = None,
+    close_date: Optional[date] = None,
+    allotment_date: Optional[date] = None,
+    listing_date: Optional[date] = None,
+    *,
+    today: Optional[date] = None,
+) -> Optional[str]:
+    """Derive IPO lifecycle status from schedule dates, or None when no dates exist."""
+    ref = today or date.today()
+    if listing_date and ref >= listing_date:
+        return "listed"
+    if allotment_date and ref >= allotment_date:
+        return "allotting"
+    if close_date and ref > close_date:
+        return "closed"
+    if open_date and ref >= open_date:
+        return "open" if (close_date is None or ref <= close_date) else "closed"
+    if open_date and ref < open_date:
+        return "upcoming"
+    if close_date and ref <= close_date:
+        return "open"
+    if allotment_date and ref < allotment_date:
+        return "closed"
+    if listing_date and ref < listing_date:
+        return "allotting"
+    return None
+
+
+def _apply_feed_updates(
+    existing: IPO,
+    feed_data: dict,
+    *,
+    reset_status: bool,
+    today: date,
+) -> bool:
+    """Apply real InvestorGain dates and derived status to an active IPO row."""
+    changed = False
+    has_feed_dates = any(feed_data.get(field) is not None for field in DATE_FIELDS)
+
+    # Guard against persisting an inverted open_date > close_date pair
+    new_open = feed_data.get("open_date")
+    new_close = feed_data.get("close_date")
+    merged_open = new_open if new_open is not None else existing.open_date
+    merged_close = new_close if new_close is not None else existing.close_date
+    skip_open_close = bool(merged_open and merged_close and merged_open > merged_close)
+
+    for field in DATE_FIELDS:
+        if skip_open_close and field in ("open_date", "close_date"):
+            continue
+        feed_val = feed_data.get(field)
+        if feed_val is not None and getattr(existing, field) != feed_val:
+            setattr(existing, field, feed_val)
+            changed = True
+
+    derived_status = derive_ipo_status(
+        existing.open_date,
+        existing.close_date,
+        existing.allotment_date,
+        existing.listing_date,
+        today=today,
+    )
+    if reset_status:
+        target_status = derived_status if (has_feed_dates and derived_status) else "allotting"
+        if existing.status != target_status:
+            existing.status = target_status
+            changed = True
+    elif (
+        has_feed_dates
+        and derived_status
+        and existing.status not in ("allotted", "archived")
+        and existing.status != derived_status
+    ):
+        existing.status = derived_status
+        changed = True
+
+    return changed
+
+
 async def sync_registrar_companies(
     registrar: str,
     scraper,
@@ -63,7 +145,7 @@ async def sync_registrar_companies(
     limit: Optional[int] = None,
     reset_status: bool = False,
 ) -> tuple[int, int]:
-    """Fetch active companies from one registrar and insert missing IPO rows.
+    """Fetch active companies from one registrar and insert/update IPO rows with live dates.
     Returns (added_count, updated_count).
     """
     display_name = label or registrar
@@ -76,6 +158,10 @@ async def sync_registrar_companies(
     if limit is not None:
         companies = companies[:limit]
 
+    # Warm GMP/schedule feed once outside the DB session (avoid HTTP while holding pooled conn)
+    all_gmp = await gmp_scraper.get_all_gmp()
+    today = date.today()
+
     added_count = 0
     updated_count = 0
 
@@ -84,6 +170,7 @@ async def sync_registrar_companies(
             cid = c["id"]
             cname = c["name"]
             short_name = cname.split("-")[0].strip()
+            feed_data = match_gmp_entry(all_gmp, short_name, cname)
 
             res = await db.execute(
                 select(IPO).where(
@@ -94,25 +181,43 @@ async def sync_registrar_companies(
             existing = res.scalars().first()
 
             if not existing:
+                open_dt = feed_data.get("open_date")
+                close_dt = feed_data.get("close_date")
+                allotment_dt = feed_data.get("allotment_date")
+                listing_dt = feed_data.get("listing_date")
+                derived_status = derive_ipo_status(
+                    open_dt,
+                    close_dt,
+                    allotment_dt,
+                    listing_dt,
+                    today=today,
+                )
+                # Preserve auto-archive fallback if neither allotment nor listing date is in feed
+                if allotment_dt is None and listing_dt is None:
+                    allotment_dt = today
+
                 db.add(
                     IPO(
                         name=cname,
                         short_name=short_name,
                         registrar=registrar,
-                        allotment_date=date.today(),
-                        status="allotting",
+                        open_date=open_dt,
+                        close_date=close_dt,
+                        allotment_date=allotment_dt,
+                        listing_date=listing_dt,
+                        status=derived_status or "allotting",
                         registrar_company_code=cid,
                         registrar_url=registrar_url,
                         is_active=True,
                     )
                 )
                 added_count += 1
-            elif reset_status and existing.status != "allotting":
-                existing.status = "allotting"
-                updated_count += 1
+            elif existing.status != "archived" or reset_status:
+                if _apply_feed_updates(existing, feed_data, reset_status=reset_status, today=today):
+                    updated_count += 1
 
         await db.commit()
-        logger.info("%s sync complete. %d new IPOs added.", display_name, added_count)
+        logger.info("%s sync complete. %d new, %d updated.", display_name, added_count, updated_count)
 
     return (added_count, updated_count)
 
@@ -120,6 +225,12 @@ async def sync_registrar_companies(
 async def sync_registrar_ipos_job():
     """Auto-discover live IPOs from all configured registrars."""
     logger.info("Running scheduled registrar IPO auto-sync...")
+    try:
+        # Pre-warm InvestorGain feed once before iterating registrars
+        await gmp_scraper.get_all_gmp()
+    except Exception as e:
+        logger.warning("Pre-sync GMP/date cache warm failed: %s", e)
+
     for target in REGISTRAR_SYNC_TARGETS:
         try:
             await sync_registrar_companies(
@@ -274,7 +385,7 @@ def start_scheduler():
             minutes=30,
             id="gmp_cache_refresh_job",
             replace_existing=True,
-            next_run_time=now + timedelta(seconds=10),
+            next_run_time=now + timedelta(minutes=30),
         )
 
         scheduler.add_job(
