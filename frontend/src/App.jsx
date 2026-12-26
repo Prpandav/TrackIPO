@@ -11,6 +11,8 @@ import { useIsStandaloneApp } from './utils/pwa';
 import { LandingPage } from './pages/LandingPage';
 import { Login } from './pages/Login';
 import { Register } from './pages/Register';
+import { ForgotPassword } from './pages/ForgotPassword';
+import { ResetPassword } from './pages/ResetPassword';
 import { Dashboard } from './pages/Dashboard';
 import { Members } from './pages/Members';
 import { Ipos } from './pages/Ipos';
@@ -103,6 +105,14 @@ function AppRoutes() {
         <Route
           path="/register"
           element={user ? <Navigate to={postAuthTarget} replace /> : <Register />}
+        />
+        <Route
+          path="/forgot-password"
+          element={user ? <Navigate to="/" replace /> : <ForgotPassword />}
+        />
+        <Route
+          path="/reset-password"
+          element={<ResetPassword />}
         />
 
         {/* Root route: App if logged in, /login in installed PWA, LandingPage in regular browser */}

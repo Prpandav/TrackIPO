@@ -1,6 +1,8 @@
 """
 Security utilities — JWT tokens, password hashing, PAN encryption
 """
+import hashlib
+import hmac
 import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -88,3 +90,41 @@ def decode_access_token(token: str) -> Optional[dict]:
         return jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
     except JWTError:
         return None
+
+
+# ─── Password reset tokens (stateless, single-use via password hash fingerprint) ─
+
+RESET_TOKEN_EXPIRE_MINUTES = 30
+
+
+def compute_password_fingerprint(hashed_password: str) -> str:
+    """Short HMAC fingerprint of current password hash so tokens auto-invalidate on change."""
+    return hmac.new(
+        settings.JWT_SECRET_KEY.encode("utf-8"),
+        hashed_password.encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()[:16]
+
+
+def create_password_reset_token(user_id: str, hashed_password: str) -> str:
+    """Create a 30-minute, single-use password reset JWT bound to current password hash."""
+    now = datetime.now(timezone.utc)
+    expire = now + timedelta(minutes=RESET_TOKEN_EXPIRE_MINUTES)
+    payload = {
+        "sub": str(user_id),
+        "type": "password_reset",
+        "fp": compute_password_fingerprint(hashed_password),
+        "exp": expire,
+        "iat": now,
+    }
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def decode_password_reset_token(token: str) -> Optional[dict]:
+    """Decode and validate a password reset JWT. Rejects non-reset tokens."""
+    payload = decode_access_token(token)
+    if not payload or payload.get("type") != "password_reset":
+        return None
+    if not payload.get("sub") or not payload.get("fp"):
+        return None
+    return payload

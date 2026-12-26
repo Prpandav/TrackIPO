@@ -57,7 +57,15 @@ export const Login = () => {
         </div>
 
         <div>
-          <Label htmlFor="login-password">Password</Label>
+          <div className="flex items-center justify-between mb-1.5">
+            <Label htmlFor="login-password" className="mb-0">Password</Label>
+            <Link
+              to="/forgot-password"
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+            >
+              Forgot password?
+            </Link>
+          </div>
           <Input
             id="login-password"
             type={showPassword ? 'text' : 'password'}

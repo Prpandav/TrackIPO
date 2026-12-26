@@ -146,3 +146,47 @@ async def send_allotment_notification(
     body_html = build_allotment_email_html(ipo_name, results)
     subject = f"TrackIPO: Allotment Status Ready for {_sanitize_header(ipo_name)}"
     return await send_email(to_email, subject, body_html)
+
+
+def build_password_reset_email_html(reset_url: str) -> str:
+    """Build an HTML-escaped password reset email body."""
+    safe_reset_url = html.escape(_safe_http_url(reset_url), quote=True)
+    if not safe_reset_url:
+        raise ValueError("Invalid password reset URL")
+
+    return f"""
+    <!DOCTYPE html>
+    <html>
+    <head><meta charset="utf-8"></head>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f3f4f6; margin: 0; padding: 20px;">
+        <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+            <div style="background: #2563eb; padding: 20px 24px; color: #ffffff;">
+                <h1 style="margin: 0; font-size: 20px;">Reset Your TrackIPO Password</h1>
+            </div>
+            <div style="padding: 24px; color: #1f2937; font-size: 14px; line-height: 1.6;">
+                <p style="margin: 0 0 16px 0;">We received a request to reset the password for your TrackIPO account.</p>
+                <p style="margin: 0 0 24px 0;">Click the button below to choose a new password. This link expires in <strong>30 minutes</strong> and can only be used once.</p>
+                <div style="text-align: center; margin: 24px 0;">
+                    <a href="{safe_reset_url}" style="background: #2563eb; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">
+                        Reset Password
+                    </a>
+                </div>
+                <p style="margin: 24px 0 0 0; font-size: 12px; color: #6b7280;">If you didn't request this, you can safely ignore this email — your password won't change.</p>
+            </div>
+            <div style="background: #f9fafb; padding: 14px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
+                TrackIPO • Family IPO Allotment Tracker
+            </div>
+        </div>
+    </body>
+    </html>
+    """
+
+
+async def send_password_reset_email(to_email: str, reset_url: str) -> bool:
+    """Dispatch password reset email via SMTP."""
+    try:
+        body_html = build_password_reset_email_html(reset_url)
+    except ValueError:
+        logger.error("Refusing to send password reset email with invalid URL")
+        return False
+    return await send_email(to_email, "TrackIPO: Reset Your Password", body_html)

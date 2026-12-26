@@ -4,18 +4,36 @@ Auth endpoints — register, login, Google OAuth, token refresh, profile
 import hmac
 import secrets
 import time
+from urllib.parse import quote
+from uuid import UUID
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.limiter import limiter
-from app.core.security import hash_password, verify_password, create_access_token
+from app.core.security import (
+    hash_password,
+    verify_password,
+    create_access_token,
+    compute_password_fingerprint,
+    create_password_reset_token,
+    decode_password_reset_token,
+)
 from app.core.dependencies import get_current_user
 from app.db.session import get_db
 from app.db.models import User
-from app.schemas.auth import RegisterRequest, LoginRequest, GoogleAuthRequest, TokenResponse, UserResponse
+from app.schemas.auth import (
+    RegisterRequest,
+    LoginRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
+    GoogleAuthRequest,
+    TokenResponse,
+    UserResponse,
+)
+from app.services.email import send_password_reset_email
 
 router = APIRouter()
 
@@ -186,6 +204,64 @@ async def google_auth(request: Request, body: GoogleAuthRequest, db: AsyncSessio
 async def refresh_token(request: Request, current_user: User = Depends(get_current_user)):
     """Renew an active JWT token for sliding persistent sessions (e.g. installed PWA)."""
     return _issue_token_response(current_user)
+
+
+@router.post("/forgot-password")
+@limiter.limit("3/minute")
+async def forgot_password(
+    request: Request,
+    body: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+):
+    """Send a 30-minute single-use password reset link if the account exists.
+    Always returns the same generic response to prevent account enumeration.
+    """
+    generic_msg = {
+        "message": "If an account exists for that email, a password reset link has been sent."
+    }
+    email_clean = body.email.lower().strip()
+    result = await db.execute(select(User).where(User.email == email_clean, User.is_active == True))
+    user = result.scalar_one_or_none()
+
+    if user:
+        reset_token = create_password_reset_token(str(user.id), user.hashed_password)
+        base_url = settings.FRONTEND_URL.rstrip("/")
+        reset_url = f"{base_url}/reset-password?token={quote(reset_token, safe='')}"
+        background_tasks.add_task(send_password_reset_email, user.email, reset_url)
+
+    return generic_msg
+
+
+@router.post("/reset-password")
+@limiter.limit("5/minute")
+async def reset_password(
+    request: Request,
+    body: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    """Reset a user's password using a valid, unused reset token."""
+    payload = decode_password_reset_token(body.token.strip())
+    if not payload:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset link")
+
+    try:
+        user_uuid = UUID(str(payload["sub"]))
+    except (ValueError, TypeError):
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset link")
+
+    result = await db.execute(select(User).where(User.id == user_uuid, User.is_active == True))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset link")
+
+    expected_fp = compute_password_fingerprint(user.hashed_password)
+    if not hmac.compare_digest(str(payload["fp"]), expected_fp):
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset link")
+
+    user.hashed_password = hash_password(body.new_password)
+    await db.commit()
+    return {"message": "Password updated successfully. You can now sign in."}
 
 
 @router.get("/me", response_model=UserResponse)

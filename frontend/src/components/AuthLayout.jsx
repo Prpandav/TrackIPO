@@ -10,6 +10,7 @@ export function AuthLayout({
   title,
   subtitle,
   googleText,
+  showGoogle = true,
   error,
   footer,
   children,
@@ -82,19 +83,21 @@ export function AuthLayout({
               </div>
             )}
 
-            <div>
-              <GoogleLoginButton text={googleText} />
-              <div className="relative my-5">
-                <div className="absolute inset-0 flex items-center">
-                  <div className="w-full border-t border-slate-200 dark:border-slate-800" />
-                </div>
-                <div className="relative flex justify-center">
-                  <span className="bg-canvas-light sm:bg-white dark:bg-canvas-dark sm:dark:bg-surface-dark px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                    Or with email
-                  </span>
+            {showGoogle && (
+              <div>
+                <GoogleLoginButton text={googleText} />
+                <div className="relative my-5">
+                  <div className="absolute inset-0 flex items-center">
+                    <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+                  </div>
+                  <div className="relative flex justify-center">
+                    <span className="bg-canvas-light sm:bg-white dark:bg-canvas-dark sm:dark:bg-surface-dark px-3 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Or with email
+                    </span>
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {children}
 

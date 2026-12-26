@@ -33,21 +33,40 @@ from fastapi.testclient import TestClient
 from jose import jwt
 from pydantic import ValidationError
 
-from app.api.v1.endpoints.auth import _is_google_email_verified, _validate_google_claims, google_auth, login
+from app.api.v1.endpoints.auth import (
+    _is_google_email_verified,
+    _validate_google_claims,
+    forgot_password,
+    google_auth,
+    login,
+    reset_password,
+)
 from app.api.v1.endpoints.check import ManualOverrideRequest, get_job_status, trigger_check
 from app.api.v1.endpoints.dashboard import _sanitize_csv_cell
 from app.core.config import settings
 from app.core.dependencies import get_current_user
 from app.core.limiter import get_client_ip
+from app.core.security import (
+    create_access_token,
+    create_password_reset_token,
+    decode_password_reset_token,
+    hash_password,
+    verify_password,
+)
 from app.main import app
 from app.schemas.admin import AdminIpoCreate, AdminIpoUpdate
-from app.schemas.auth import LoginRequest, RegisterRequest
+from app.schemas.auth import ForgotPasswordRequest, LoginRequest, RegisterRequest, ResetPasswordRequest
 from app.schemas.ipos import LinkMembersRequest
 from app.schemas.members import MemberCreate
 from app.schemas.settings import SettingsUpdate
 from app.scrapers.gmp import GmpScraper
 from app.scrapers.linkintime import LinkIntimeScraper, MAX_XML_BYTES, _parse_safe_xml
-from app.services.email import _safe_http_url, _sanitize_header, build_allotment_email_html
+from app.services.email import (
+    _safe_http_url,
+    _sanitize_header,
+    build_allotment_email_html,
+    build_password_reset_email_html,
+)
 
 
 def _make_db_result(scalar_value=None, first_value=None, all_value=None):
@@ -397,6 +416,79 @@ class TestJwtHeadersCorsAndGmp(unittest.TestCase):
         self.assertEqual(parsed["acme"]["subscription"], "12.5x")
         self.assertEqual(parsed["acme"]["price_range"], "₹285 - 300")
         self.assertEqual(parsed["acme"]["rating"], "Bullish")
+
+
+class TestPasswordResetFlow(unittest.TestCase):
+    """Stateless single-use password reset token security & endpoint behavior."""
+
+    def test_reset_token_cannot_be_used_as_access_token_and_vice_versa(self):
+        uid = str(uuid4())
+        hashed = hash_password("OriginalPass123")
+        reset_tok = create_password_reset_token(uid, hashed)
+        access_tok = create_access_token(uid)
+
+        # Access token rejected by reset decoder
+        self.assertIsNone(decode_password_reset_token(access_tok))
+
+        # Reset token rejected by get_current_user
+        db = AsyncMock()
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(
+                get_current_user(
+                    HTTPAuthorizationCredentials(scheme="Bearer", credentials=reset_tok),
+                    db,
+                )
+            )
+        self.assertEqual(ctx.exception.status_code, 401)
+
+    def test_forgot_password_is_enumeration_safe(self):
+        existing_user = SimpleNamespace(id=uuid4(), email="a@example.com", hashed_password=hash_password("Pass12345"), is_active=True)
+
+        # Missing user returns identical message and queues no email
+        db_missing = AsyncMock()
+        db_missing.execute = AsyncMock(return_value=_make_db_result(scalar_value=None))
+        bg_missing = MagicMock()
+        resp_missing = asyncio.run(forgot_password(_fake_request(), ForgotPasswordRequest(email="missing@example.com"), bg_missing, db_missing))
+        bg_missing.add_task.assert_not_called()
+
+        # Existing user returns identical message and queues email task
+        db_found = AsyncMock()
+        db_found.execute = AsyncMock(return_value=_make_db_result(scalar_value=existing_user))
+        bg_found = MagicMock()
+        resp_found = asyncio.run(forgot_password(_fake_request(), ForgotPasswordRequest(email="a@example.com"), bg_found, db_found))
+        bg_found.add_task.assert_called_once()
+        self.assertEqual(resp_missing, resp_found)
+
+    def test_reset_password_updates_hash_and_invalidates_replay(self):
+        uid = uuid4()
+        old_hash = hash_password("OldPassword123")
+        user = SimpleNamespace(id=uid, hashed_password=old_hash, is_active=True)
+        reset_tok = create_password_reset_token(str(uid), old_hash)
+
+        db = AsyncMock()
+        db.execute = AsyncMock(return_value=_make_db_result(scalar_value=user))
+        resp = asyncio.run(reset_password(_fake_request(), ResetPasswordRequest(token=reset_tok, new_password="NewPassword456"), db))
+        self.assertIn("Password updated", resp["message"])
+        self.assertTrue(verify_password("NewPassword456", user.hashed_password))
+        db.commit.assert_awaited_once()
+
+        # Replay of the exact same reset token now fails because fingerprint changed
+        db.execute = AsyncMock(return_value=_make_db_result(scalar_value=user))
+        with self.assertRaises(HTTPException) as ctx:
+            asyncio.run(reset_password(_fake_request(), ResetPasswordRequest(token=reset_tok, new_password="AnotherPass789"), db))
+        self.assertEqual(ctx.exception.status_code, 400)
+
+    def test_reset_email_html_validation(self):
+        out = build_password_reset_email_html("https://trackipo.example.com/reset-password?token=abc&x=1")
+        self.assertIn("https://trackipo.example.com/reset-password?token=abc&amp;x=1", out)
+        with self.assertRaises(ValueError):
+            build_password_reset_email_html("javascript:alert(1)")
+
+    def test_reset_password_request_bounds(self):
+        with self.assertRaises(ValidationError):
+            ResetPasswordRequest(token="tok", new_password="short")
+        with self.assertRaises(ValidationError):
+            ResetPasswordRequest(token="tok", new_password="₹" * 25)
 
 
 if __name__ == "__main__":
