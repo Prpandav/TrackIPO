@@ -1,27 +1,27 @@
 # Model Context — Database Schema & Data Models
-## AutoIPO — IPO Allotment Tracker
-
-**Version:** 1.0  
-**Date:** October 2026
+## TrackIPO — IPO Allotment Tracker
 
 ---
 
 ## 1. Entity Overview
 
-```
+```text
 User
  └── has many Members
        └── has many PanIpoLinks (join to IPO)
                     └── has one AllotmentResult
 
 IPO
- └── belongs to Registrar (enum)
- └── has many PanIpoLinks
+ ├── belongs to Registrar (kfintech | linkintime | bigshare)
+ ├── has many PanIpoLinks
+ └── has many CheckJobs
 ```
 
 ---
 
 ## 2. Database Tables
+
+Actual SQLAlchemy ORM models live in [models.py](../backend/app/db/models.py).
 
 ### 2.1 `users`
 
@@ -29,68 +29,73 @@ Stores registered user accounts.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
-| `id` | UUID | PK, default gen_random_uuid() | |
-| `email` | VARCHAR(255) | UNIQUE, NOT NULL | Login identifier |
-| `hashed_password` | VARCHAR(255) | NOT NULL | bcrypt hash |
+| `id` | UUID | PK | |
+| `email` | VARCHAR(255) | UNIQUE, NOT NULL, INDEX | Lowercased login identifier |
+| `hashed_password` | VARCHAR(255) | NOT NULL | bcrypt hash (cost 12) |
 | `is_active` | BOOLEAN | DEFAULT TRUE | Account enabled |
 | `is_admin` | BOOLEAN | DEFAULT FALSE | Admin access |
-| `email_notifications` | BOOLEAN | DEFAULT TRUE | User preference |
-| `telegram_chat_id` | VARCHAR(50) | NULLABLE | For V2 Telegram |
+| `email_notifications` | BOOLEAN | DEFAULT TRUE | Allotment email preference |
+| `token_version` | INTEGER | NOT NULL, DEFAULT 0 | Server-side JWT revocation counter |
 | `created_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 | `updated_at` | TIMESTAMPTZ | DEFAULT NOW() | Auto-updated |
+
+> **Password reset:** No `password_reset_tokens` table is used. Reset links use stateless 30-minute JWTs bound to an HMAC fingerprint of `users.hashed_password`, so changing the password automatically invalidates replay and bumps `token_version`.
 
 ---
 
 ### 2.2 `members`
 
-Stores family members and their encrypted PAN numbers.
+Stores family members, their encrypted PANs, and duplicate-detection blind indexes.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | UUID | PK | |
-| `user_id` | UUID | FK → users.id, ON DELETE CASCADE | Owner |
-| `name` | VARCHAR(100) | NOT NULL | Display name (e.g. "Dad") |
-| `pan_encrypted` | TEXT | NOT NULL | Fernet-encrypted PAN |
-| `pan_last4` | CHAR(4) | NOT NULL | Last 4 chars for masking display |
+| `user_id` | UUID | FK → `users.id`, ON DELETE CASCADE | Owner |
+| `name` | VARCHAR(100) | NOT NULL | Display name (e.g., "Dad") |
+| `pan_encrypted` | TEXT | NOT NULL | Fernet-encrypted full PAN |
+| `pan_hash` | VARCHAR(64) | NULLABLE, INDEX | Domain-separated HMAC-SHA256 blind index |
+| `pan_last4` | VARCHAR(4) | NOT NULL | Last 4 chars plain for masked UI (`XXXXX234F`) |
 | `is_active` | BOOLEAN | DEFAULT TRUE | Soft delete |
 | `created_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 | `updated_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 
-> **Security note:** `pan_encrypted` stores the full PAN encrypted with the app's Fernet key.  
-> `pan_last4` stores only the last 4 characters in plain text for masked display (e.g. `XXXXX1234X`) — never the full PAN.
+**Partial unique index:** `uq_members_user_pan_hash_active` on `(user_id, pan_hash) WHERE is_active = true AND pan_hash IS NOT NULL` — blocks duplicate active PANs per user while allowing a user to re-add a previously soft-deleted member.
 
 ---
 
 ### 2.3 `ipos`
 
-Stores IPO information. Managed by admin.
+Stores IPO metadata discovered automatically from registrar feeds (enriched with InvestorGain schedule dates) or managed by admins.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | UUID | PK | |
-| `name` | VARCHAR(200) | NOT NULL | e.g. "ABC Technologies Ltd IPO" |
-| `short_name` | VARCHAR(50) | NOT NULL | e.g. "ABC IPO" |
-| `registrar` | VARCHAR(20) | NOT NULL | Enum: kfintech, linkintime, bigshare, cameo |
-| `open_date` | DATE | NULLABLE | IPO subscription open |
-| `close_date` | DATE | NULLABLE | IPO subscription close |
-| `allotment_date` | DATE | NULLABLE | Expected allotment date |
-| `listing_date` | DATE | NULLABLE | Expected listing date |
-| `status` | VARCHAR(20) | DEFAULT 'upcoming' | upcoming / open / closed / allotting / listed |
-| `registrar_url` | TEXT | NULLABLE | Direct URL for manual check fallback |
-| `is_active` | BOOLEAN | DEFAULT TRUE | Admin can hide old IPOs |
+| `name` | VARCHAR(200) | NOT NULL | Full company/issue name |
+| `short_name` | VARCHAR(50) | NOT NULL | Short display name |
+| `registrar` | VARCHAR(20) | NOT NULL | `kfintech` \| `linkintime` \| `bigshare` |
+| `open_date` | DATE | NULLABLE | Bidding open date |
+| `close_date` | DATE | NULLABLE | Bidding close date |
+| `allotment_date` | DATE | NULLABLE, INDEX | Basis of allotment date |
+| `listing_date` | DATE | NULLABLE | Exchange listing date |
+| `status` | VARCHAR(20) | DEFAULT `'upcoming'`, INDEX | `upcoming` \| `open` \| `closed` \| `allotting` \| `allotted` \| `listed` \| `archived` |
+| `registrar_company_code` | VARCHAR(50) | NULLABLE | Company identifier used by registrar APIs |
+| `registrar_url` | TEXT | NULLABLE | Direct portal URL for manual checks |
+| `is_active` | BOOLEAN | DEFAULT TRUE | Soft delete flag |
 | `created_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 | `updated_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 
-**Registrar enum values:**
-- `kfintech` → KFintech (ipostatus.kfintech.com)
-- `linkintime` → Link Intime / MUFG (linkintime.co.in)
-- `bigshare` → Bigshare Services (bigshareonline.com)
-- `cameo` → Cameo Corporate Services (cameoind.com)
+**Unique constraint:** `uq_ipo_registrar_code` on `(registrar, registrar_company_code)`.
 
-**Status flow:**
+**Supported registrars:**
+- `kfintech` — KFin Technologies (`ipostatus.kfintech.com`)
+- `linkintime` — MUFG Link Intime (`in.mpms.mufg.com/Initial_Offer/public-issues.html`)
+- `bigshare` — Bigshare Services (`ipo.bigshareonline.com/ipo_status.html`)
+
+**Lifecycle status flow:**
+```text
+upcoming → open → closed → allotting → allotted / listed → archived
 ```
-upcoming → open → closed → allotting → listed
-```
+Expired IPOs are auto-archived (never deleted) 1 day after `listing_date`, or 2 days after `allotment_date` when `listing_date` is null, keeping user allotment history intact.
 
 ---
 
@@ -101,61 +106,51 @@ Join table linking a member's PAN to an IPO they applied for.
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | UUID | PK | |
-| `member_id` | UUID | FK → members.id, ON DELETE CASCADE | |
-| `ipo_id` | UUID | FK → ipos.id, ON DELETE CASCADE | |
-| `user_id` | UUID | FK → users.id | Denormalized for quick filtering |
-| `linked_at` | TIMESTAMPTZ | DEFAULT NOW() | When user linked this member to IPO |
+| `member_id` | UUID | FK → `members.id`, ON DELETE CASCADE | |
+| `ipo_id` | UUID | FK → `ipos.id`, ON DELETE CASCADE, INDEX | |
+| `user_id` | UUID | FK → `users.id`, ON DELETE CASCADE, INDEX | Denormalized owner |
+| `linked_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 
-**Unique constraint:** `(member_id, ipo_id)` — one member can only link to an IPO once.
+**Unique constraint:** `uq_member_ipo` on `(member_id, ipo_id)`.
 
 ---
 
 ### 2.5 `allotment_results`
 
-Stores the allotment check result per PAN per IPO.
+Stores the allotment outcome per PAN per IPO.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | UUID | PK | |
-| `pan_ipo_link_id` | UUID | FK → pan_ipo_links.id, ON DELETE CASCADE | |
-| `user_id` | UUID | FK → users.id | Denormalized |
-| `ipo_id` | UUID | FK → ipos.id | Denormalized |
-| `member_id` | UUID | FK → members.id | Denormalized |
-| `status` | VARCHAR(20) | NOT NULL | See status values below |
-| `lots_allotted` | INTEGER | NULLABLE | Number of lots (1 lot = price band qty) |
+| `pan_ipo_link_id` | UUID | FK → `pan_ipo_links.id`, ON DELETE CASCADE, UNIQUE | |
+| `user_id` | UUID | FK → `users.id`, ON DELETE CASCADE, INDEX | |
+| `ipo_id` | UUID | FK → `ipos.id`, ON DELETE CASCADE, INDEX | |
+| `member_id` | UUID | FK → `members.id`, ON DELETE CASCADE | |
+| `status` | VARCHAR(20) | NOT NULL | `pending` \| `checking` \| `allotted` \| `not_allotted` \| `manual_required` \| `failed` |
+| `lots_allotted` | INTEGER | NULLABLE | Number of lots |
 | `shares_allotted` | INTEGER | NULLABLE | Total shares |
-| `check_method` | VARCHAR(20) | NULLABLE | http_post / ocr / manual / admin |
-| `error_message` | TEXT | NULLABLE | If check failed, reason stored here |
-| `retry_count` | INTEGER | DEFAULT 0 | Number of retry attempts |
-| `checked_at` | TIMESTAMPTZ | NULLABLE | When last check was performed |
-| `manually_set_at` | TIMESTAMPTZ | NULLABLE | If manually overridden |
+| `check_method` | VARCHAR(20) | NULLABLE | `http_post` \| `ocr` \| `manual` \| `admin` |
+| `error_message` | TEXT | NULLABLE | Failure reason if check fell back |
+| `retry_count` | INTEGER | DEFAULT 0 | Retry attempts |
+| `checked_at` | TIMESTAMPTZ | NULLABLE | Last automated check time |
+| `manually_set_at` | TIMESTAMPTZ | NULLABLE | Last manual override time |
 | `created_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 | `updated_at` | TIMESTAMPTZ | DEFAULT NOW() | |
-
-**Status values:**
-| Value | Meaning |
-|---|---|
-| `pending` | Not yet checked |
-| `checking` | Check in progress |
-| `allotted` | Shares were allotted |
-| `not_allotted` | Shares were NOT allotted |
-| `manual_required` | Automated check failed, needs manual input |
-| `failed` | Permanent failure after all retries |
 
 ---
 
 ### 2.6 `check_jobs`
 
-Tracks batch check jobs triggered by users or scheduler.
+Tracks background check sweeps triggered by users or APScheduler.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
 | `id` | UUID | PK | |
-| `ipo_id` | UUID | FK → ipos.id | Which IPO this job is for |
-| `triggered_by` | UUID | NULLABLE | user_id who triggered it (NULL = scheduler) |
-| `status` | VARCHAR(20) | DEFAULT 'queued' | queued / running / completed / failed |
-| `total_pans` | INTEGER | DEFAULT 0 | Total PANs to check |
-| `checked_pans` | INTEGER | DEFAULT 0 | PANs checked so far |
+| `ipo_id` | UUID | FK → `ipos.id`, ON DELETE CASCADE, INDEX | |
+| `triggered_by` | UUID | FK → `users.id`, ON DELETE SET NULL, NULLABLE | `NULL` = scheduler sweep |
+| `status` | VARCHAR(20) | DEFAULT `'queued'`, INDEX | `queued` \| `running` \| `completed` \| `failed` |
+| `total_pans` | INTEGER | DEFAULT 0 | |
+| `checked_pans` | INTEGER | DEFAULT 0 | |
 | `allotted_count` | INTEGER | DEFAULT 0 | |
 | `not_allotted_count` | INTEGER | DEFAULT 0 | |
 | `manual_count` | INTEGER | DEFAULT 0 | |
@@ -163,162 +158,39 @@ Tracks batch check jobs triggered by users or scheduler.
 | `completed_at` | TIMESTAMPTZ | NULLABLE | |
 | `created_at` | TIMESTAMPTZ | DEFAULT NOW() | |
 
-> This table allows the frontend to poll job progress (`GET /jobs/{job_id}/status`).
+---
+
+## 3. Encryption & Blind-Index Design
+
+- **PAN Encryption (`pan_encrypted`):** Fernet (`AES-128-CBC + HMAC-SHA256`) using `FERNET_KEY`.
+- **Duplicate Detection (`pan_hash`):** HMAC-SHA256 over normalized uppercase PAN using a domain-separated subkey derived from `FERNET_KEY` (`trackipo:pan_hash:v1`), independent of `JWT_SECRET_KEY` rotation.
+- **UI Masking (`pan_last4`):** Only the last 4 characters are stored unencrypted for display (`XXXXX` + `pan_last4`).
+- **Key Management:** `FERNET_KEY` and `JWT_SECRET_KEY` live exclusively in environment variables and are never committed to Git.
 
 ---
 
-### 2.7 `password_reset_tokens`
-
-Temporary tokens for password reset flow.
-
-| Column | Type | Constraints | Notes |
-|---|---|---|---|
-| `id` | UUID | PK | |
-| `user_id` | UUID | FK → users.id, CASCADE | |
-| `token_hash` | VARCHAR(255) | NOT NULL | SHA-256 hash of the token |
-| `expires_at` | TIMESTAMPTZ | NOT NULL | Token valid for 1 hour |
-| `used` | BOOLEAN | DEFAULT FALSE | |
-| `created_at` | TIMESTAMPTZ | DEFAULT NOW() | |
-
----
-
-## 3. Indexes
-
-```sql
--- Fast member lookup per user
-CREATE INDEX idx_members_user_id ON members(user_id);
-
--- Fast link lookup per IPO
-CREATE INDEX idx_pan_ipo_links_ipo_id ON pan_ipo_links(ipo_id);
-
--- Fast result lookup per user
-CREATE INDEX idx_allotment_results_user_id ON allotment_results(user_id);
-
--- Fast result lookup per IPO
-CREATE INDEX idx_allotment_results_ipo_id ON allotment_results(ipo_id);
-
--- Job status lookups
-CREATE INDEX idx_check_jobs_ipo_id ON check_jobs(ipo_id);
-CREATE INDEX idx_check_jobs_status ON check_jobs(status);
-
--- IPO status for scheduler
-CREATE INDEX idx_ipos_allotment_date ON ipos(allotment_date);
-CREATE INDEX idx_ipos_status ON ipos(status);
-```
-
----
-
-## 4. SQLAlchemy Models (Python)
-
-```python
-# Conceptual structure — actual code in backend/app/db/models.py
-
-class User(Base):
-    __tablename__ = "users"
-    id: UUID
-    email: str (unique)
-    hashed_password: str
-    is_active: bool
-    is_admin: bool
-    email_notifications: bool
-    members: List[Member]  # relationship
-
-class Member(Base):
-    __tablename__ = "members"
-    id: UUID
-    user_id: UUID (FK)
-    name: str
-    pan_encrypted: str    # Never expose raw
-    pan_last4: str        # For masked display only
-    ipo_links: List[PanIpoLink]  # relationship
-
-class IPO(Base):
-    __tablename__ = "ipos"
-    id: UUID
-    name: str
-    short_name: str
-    registrar: str        # Enum: kfintech, linkintime, bigshare, cameo
-    allotment_date: date
-    status: str
-    pan_links: List[PanIpoLink]
-
-class PanIpoLink(Base):
-    __tablename__ = "pan_ipo_links"
-    id: UUID
-    member_id: UUID (FK)
-    ipo_id: UUID (FK)
-    user_id: UUID (FK)
-    result: AllotmentResult  # relationship (one-to-one)
-
-class AllotmentResult(Base):
-    __tablename__ = "allotment_results"
-    id: UUID
-    pan_ipo_link_id: UUID (FK, unique)
-    status: str           # pending/checking/allotted/not_allotted/manual_required/failed
-    lots_allotted: int
-    check_method: str
-    retry_count: int
-    checked_at: datetime
-
-class CheckJob(Base):
-    __tablename__ = "check_jobs"
-    id: UUID
-    ipo_id: UUID (FK)
-    status: str           # queued/running/completed/failed
-    total_pans: int
-    checked_pans: int
-```
-
----
-
-## 5. Encryption Design
-
-### PAN Encryption
-
-```
-Encryption Key:  FERNET_KEY environment variable (32-byte URL-safe base64)
-Algorithm:       Fernet (AES-128-CBC + HMAC-SHA256)
-Storage:         pan_encrypted column stores the Fernet token (bytes, base64)
-Display:         pan_last4 stored plain for masking UI (XXXXX + last4)
-
-Encrypt:         token = Fernet(key).encrypt(pan.encode())
-Decrypt:         pan = Fernet(key).decrypt(token).decode()
-```
-
-### Key Management
-- Key stored in environment variable `FERNET_KEY`
-- Never committed to git
-- On Render.com: added as environment variable in dashboard
-- Rotate key: decrypt all → re-encrypt with new key (migration script provided)
-
----
-
-## 6. Data Flow Diagrams
+## 4. Key Data Flows
 
 ### Add Member Flow
-```
-User → POST /members {name, pan}
-  → Validate PAN format (regex)
-  → Extract last 4 chars → store as pan_last4
-  → Encrypt full PAN → store as pan_encrypted
-  → Return member with masked PAN
+```text
+User → POST /api/v1/members {name, pan}
+  → Validate PAN format (^[A-Z]{5}[0-9]{4}[A-Z]{1}$)
+  → Compute pan_hash (HMAC-SHA256) and check active duplicates (plus pre-backfill null-hash rows)
+  → Enforce 50 active members per user
+  → Encrypt PAN with Fernet → store pan_encrypted, pan_hash, pan_last4
+  → Return masked member response (409 on duplicate)
 ```
 
 ### Check Allotment Flow
-```
-User → POST /ipos/{ipo_id}/check
-  → Create CheckJob record (status=queued)
-  → Return job_id to frontend immediately
+```text
+User → POST /api/v1/ipos/{ipo_id}/check
+  → Coalesce with any queued/running job for same user + IPO, else create CheckJob
+  → Return job_id immediately (HTTP 202)
 
-Background (async):
-  → For each pan_ipo_link for this IPO and this user:
+Background task (short-lived DB sessions; no pooled conn held across HTTP I/O):
+  → For each active linked PAN:
       → Decrypt PAN from DB
-      → Try scraper (http_post → OCR → fail)
-      → Store result in allotment_results
-      → Update CheckJob progress
-  → Mark CheckJob complete
-  → Send email notification
-
-Frontend polls GET /jobs/{job_id}/status every 5s
-  → Updates result table in real time
+      → Call registrar scraper (kfintech / linkintime / bigshare)
+      → Persist result in allotment_results and update CheckJob counters
+  → Mark CheckJob completed and send optional Brevo email digest
 ```

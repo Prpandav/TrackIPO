@@ -1,197 +1,83 @@
-# Scraper Guide — Registrar Allotment Check Modules
-## AutoIPO
-
-**Version:** 1.0  
-**Date:** October 2026
+# Scraper Guide — Registrar & Market Feed Modules
+## TrackIPO
 
 ---
 
 ## Overview
 
-AutoIPO checks IPO allotment by scraping official registrar websites. Each registrar has its own module under `backend/app/scrapers/`.
+TrackIPO discovers active IPOs and checks allotment status through modules under `backend/app/scrapers/`.
 
-### Supported Registrars
+### Active Modules
 
-| Module | Registrar | Website | V1 Status |
-|---|---|---|---|
-| `kfintech.py` | KFintech | ipostatus.kfintech.com | ✅ Built |
-| `linkintime.py` | Link Intime (MUFG) | linkintime.co.in | ✅ Built |
-| `bigshare.py` | Bigshare Services | bigshareonline.com | 🔜 V2 |
-| `cameo.py` | Cameo Corporate | cameoind.com | 🔜 V2 |
-
----
-
-## Scraper Strategy (All Registrars)
-
-Each scraper follows this attempt order:
-
-```
-1. ATTEMPT: Direct HTTP POST (no CAPTCHA needed)
-   → Use httpx to call the registrar's backend API directly
-   → Skip the HTML page entirely
-   → If response contains allotment data → SUCCESS ✅
-
-2. ATTEMPT: CAPTCHA Download + OCR
-   → Load the page (httpx), find CAPTCHA image URL
-   → Download CAPTCHA image
-   → Run EasyOCR to read text
-   → Submit form with OCR answer
-   → If response contains allotment data → SUCCESS ✅
-   → If OCR answer wrong → retry with new CAPTCHA (max 3 tries)
-
-3. FALLBACK: Mark as Manual Required
-   → Store status = 'manual_required'
-   → Store registrar_url for user to check manually
-   → Return error info for logging
-```
+| Module | Source | Purpose |
+|---|---|---|
+| `kfintech.py` | KFin Technologies (`ipostatus.kfintech.com`) | Active company discovery + direct API allotment check |
+| `linkintime.py` | MUFG Link Intime (`in.mpms.mufg.com/Initial_Offer/public-issues.html`) | Active company discovery + hardened XML allotment check |
+| `bigshare.py` | Bigshare Services (`ipo.bigshareonline.com/ipo_status.html`) | Active company discovery + JSON API allotment check |
+| `gmp.py` | InvestorGain live IPO GMP table | 30-minute cached GMP, price band, subscription, and schedule dates |
+| `helpers.py` | Shared | Standardized result builders (`outcome_result`, `manual_result`) |
+| `__init__.py` | Registry | `get_scraper(registrar)` lookup map |
 
 ---
 
-## Result Parsing
+## Standardized Allotment Result
 
-All scrapers return a standardized dict:
+Every registrar scraper returns a consistent dict:
 
 ```python
 {
-    "success": True/False,
-    "status": "allotted" | "not_allotted" | "manual_required" | "failed",
-    "lots": 1,           # int or None
-    "shares": 35,        # int or None
-    "method": "http_post" | "ocr" | "manual",
-    "raw_response": "...",  # for debugging
-    "error": None | "error message"
+    "success": True,  # or False when falling back to manual
+    "status": "allotted",  # allotted | not_allotted | manual_required | failed
+    "lots": 1,             # int or None
+    "shares": 30,          # int or None
+    "method": "http_post", # http_post | manual
+    "error": None,         # user-safe error string or None
 }
 ```
 
----
-
-## KFintech Scraper
-
-**Website:** https://ipostatus.kfintech.com/ipostatus
-
-**Input:** PAN number only (no application number needed)
-
-**Steps to investigate before building:**
-1. Open KFintech IPO status page in browser
-2. Open DevTools → Network tab
-3. Select an IPO from dropdown
-4. Enter a PAN and solve CAPTCHA
-5. Click Submit
-6. Observe the POST request in Network tab — note: URL, headers, form data, response format
-
-**Known form fields (typical):**
-- `CompanyCode` — IPO-specific code (admin must store per IPO)
-- `PanNo` — PAN number
-- `CaptchaText` — CAPTCHA answer
-- `captcha_hidden` — hidden field with CAPTCHA session token
-
-**Expected response pattern:**
-- HTML response containing allotment table
-- Parse with BeautifulSoup for allotment status text
-
-**Fallback URL:** `https://ipostatus.kfintech.com/ipostatus`
+When an automated lookup fails or returns an unexpected format, the scraper falls back safely to `manual_required` so users can check on the registrar portal and record the outcome manually.
 
 ---
 
-## Link Intime Scraper
+## Registrar Notes
 
-**Website:** https://linkintime.co.in/MUFG/public-issues/
+### KFintech (`kfintech.py`)
+- Discovers active IPOs by decoding the embedded company JSON literal on `https://ipostatus.kfintech.com`.
+- Queries KFintech's JSON API (`https://0uz601ms56.execute-api.ap-south-1.amazonaws.com/prod/api/query?type=pan`) by `company_code` and PAN.
+- Scheduled sync excludes NCD issues and caps initial batch size at 15.
 
-**Input:** PAN number only
+### MUFG Link Intime (`linkintime.py`)
+- Queries `https://in.mpms.mufg.com/Initial_Offer/public-issues.html` endpoints.
+- Uses a hardened `lxml.etree.XMLParser` (`resolve_entities=False`, `no_network=True`, `dtd_validation=False`, `load_dtd=False`, `huge_tree=False`) with a 2 MB payload cap to block XXE/entity expansion attacks.
 
-**Known approach:** Similar POST form to KFintech. Different field names.
-- CAPTCHA is simpler (arithmetic or basic distorted text)
-- OCR success rate potentially higher
-
-**Fallback URL:** `https://linkintime.co.in/MUFG/public-issues/`
-
----
-
-## CAPTCHA Handling
-
-### EasyOCR Setup
-```python
-import easyocr
-reader = easyocr.Reader(['en'])  # English only
-
-def solve_captcha_image(image_bytes: bytes) -> str:
-    result = reader.readtext(image_bytes, detail=0)
-    text = ''.join(result).strip().replace(' ', '')
-    return text
-```
-
-**Accuracy notes:**
-- Simple numeric CAPTCHAs: ~70% accuracy
-- Distorted text: ~40-55% accuracy
-- Strategy: Retry with new CAPTCHA image if submission fails (new CAPTCHA loads on each page visit)
-
-### When to add 2captcha (V2)
-When OCR accuracy causes too many manual fallbacks, integrate 2captcha:
-```python
-# V2 — add to requirements when ready
-# pip install 2captcha-python
-from twocaptcha import TwoCaptcha
-solver = TwoCaptcha(api_key)
-result = solver.normal(captcha_image_path)
-```
+### Bigshare (`bigshare.py`)
+- Parses active IPO options from `#ddlCompany` on `https://ipo.bigshareonline.com/ipo_status.html`.
+- Posts JSON requests to `https://ipo.bigshareonline.com/Data.aspx/FetchIpodetails`.
 
 ---
 
-## Anti-Detection Headers
+## Market Feed & Schedule Dates (`gmp.py`)
 
-Always send realistic browser headers with httpx requests:
-
-```python
-HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-    "Accept-Language": "en-IN,en;q=0.9",
-    "Accept-Encoding": "gzip, deflate, br",
-    "Connection": "keep-alive",
-    "Referer": "<registrar base URL>",
-}
-```
-
----
-
-## Rate Limiting & Delays
-
-- Add `2–5 second random delay` between consecutive PAN checks for the same registrar
-- Never check more than 1 PAN per registrar at the same time (sequential, not parallel)
-- If registrar returns `429` or blocks IP → back off for 10 minutes
-
-```python
-import asyncio, random
-
-async def rate_limited_check(pan: str):
-    await asyncio.sleep(random.uniform(2, 5))
-    return await check_pan(pan)
-```
+- Fetches InvestorGain's live IPO GMP table with a 2 MB cap and 30-minute in-memory cache guarded by `asyncio.Lock`.
+- Parses rows using BeautifulSoup (`lxml`) with dynamic header-based column mapping (`Open`, `Close`, `BoA Dt`, `Listing` — ignoring `Est Listing` — plus `Name`, `GMP`, `Sub`, `Price`), falling back to positional indices when headers are absent.
+- `_parse_ipo_date()` handles explicit-year formats, yearless formats with closest-year Dec/Jan rollover and leap-day handling, footnotes, and blank/TBA markers, and clears inverted `open_date > close_date` pairs.
+- `match_gmp_entry()` performs pure in-memory normalized matching so `sync_registrar_companies()` never performs network I/O while holding a DB session.
 
 ---
 
 ## Adding a New Registrar
 
-To add a new registrar scraper:
-
-1. Create `backend/app/scrapers/<registrar_name>.py`
-2. Implement `async def check(pan: str, company_code: str) -> dict`
-3. Return the standardized result dict (see above)
-4. Register in `backend/app/scrapers/__init__.py`
-5. Add registrar to `REGISTRAR_ENUM` in models
-6. Add test in `backend/tests/scrapers/test_<registrar_name>.py`
+1. Create `backend/app/scrapers/<registrar_name>.py` exposing `get_active_companies()` and `async def check(pan: str, company_code: str) -> dict`.
+2. Register it in `backend/app/scrapers/__init__.py` (`_SCRAPERS`).
+3. Add the key to `REGISTRAR_SYNC_TARGETS` in `backend/app/scheduler/jobs.py` and schema allowlists in `backend/app/schemas/admin.py`.
+4. Add offline unit tests using mocked/sample responses under `backend/tests/`.
 
 ---
 
-## Testing Scrapers
+## Testing
 
-**Important:** Do not test scrapers against real registrar sites in CI/CD.  
-Use recorded HTTP responses (VCR cassettes) for unit tests.
+Do not hit live registrar portals in CI. Run the offline unit test suite from `backend/`:
 
-For manual testing:
-```bash
-cd backend
-python -m app.scrapers.kfintech --pan ABCDE1234F --company-code XYZ001
+```powershell
+python -m unittest discover -s tests -v
 ```
-
-This should print the result dict without affecting the database.

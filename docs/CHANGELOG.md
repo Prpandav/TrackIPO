@@ -1,59 +1,30 @@
 # Changelog
-## AutoIPO
+## TrackIPO
 
-All notable changes to this project will be documented here.  
-Format: [Version] — Date — Summary
-
----
-
-## [Unreleased] — In Development
-
-### Added
-- Initial project scaffold
-- Documentation: SRS, MODEL_CONTEXT, API_SPEC, SCRAPER_GUIDE, DEPLOYMENT
+Notable milestones implemented in this repository.
 
 ---
 
-## Planned Releases
+## Shipped Milestones
 
-### [0.1.0] — MVP Backend Foundation
-- FastAPI project setup
-- PostgreSQL + SQLAlchemy + Alembic
-- User auth (register, login, JWT)
-- Member + PAN management (encrypted)
-- IPO model + admin endpoints
+### Security & Data Integrity
+- Added HMAC-SHA256 `pan_hash` blind index and partial unique index (`uq_members_user_pan_hash_active`) for per-user duplicate PAN detection, plus Neon SQL migration and idempotent backfill script (`backend/backfill_pan_hash.py`).
+- Added server-side `users.token_version` JWT revocation enforced on every request, triggered on password reset and `POST /api/v1/auth/logout-all`.
+- Hardened Google OAuth claim validation, job status authorization, XML/CSV/email escaping, input validation bounds, proxy-aware rate limiting, security headers, and production CORS.
+- Added offline Python `unittest` suite covering security rules, IPO date parsing, `pan_hash`, and `token_version` (46 tests) plus GitHub Actions CI.
 
-### [0.2.0] — Scraper Engine
-- KFintech scraper (http_post + OCR fallback)
-- Link Intime scraper
-- Check job system
-- Allotment result storage
+### IPO Sync & Email Reliability
+- Added header-based InvestorGain schedule date parsing (`open_date`, `close_date`, `allotment_date`, `listing_date`) and automatic lifecycle status derivation (`upcoming`, `open`, `closed`, `allotting`, `listed`).
+- Added Brevo REST API v3 email delivery over HTTPS port 443 (`BREVO_API_KEY`) for Render Free Tier compatibility, with SMTP fallback for local dev.
+- Added stateless, single-use forgot/reset password flow bound to an HMAC fingerprint of the current password hash.
 
-### [0.3.0] — Frontend
-- React + Vite + Tailwind setup
-- Auth pages (login, register)
-- Member management page
-- IPO dashboard
-- Results table with real-time polling
+### Cleanup & Simplification
+- Removed unused V2 Telegram (`telegram_chat_id`, `TELEGRAM_BOT_TOKEN`) and 2Captcha (`TWOCAPTCHA_API_KEY`) stubs.
+- Removed unsupported `cameo` registrar and pruned unused backend dependencies (`alembic`, `python-multipart`, `aiofiles`, `pillow`).
 
-### [0.4.0] — Notifications + Polish
-- Email notifications via Brevo
-- History page + CSV export
-- Manual result override
-- Settings page
-
-### [0.5.0] — Deploy
-- Render.com backend deployment
-- Vercel frontend deployment
-- UptimeRobot monitoring
-- Production environment config
-
-### [1.0.0] — Public Launch
-- First public release
-
-### [2.0.0] — V2 (Future)
-- Bigshare + Cameo scrapers
-- Telegram notifications
-- Auto IPO discovery from NSE
-- Scheduled auto-check on allotment date
-- 2captcha integration
+### Frontend & PWA
+- Mobile-first UI redesign with reusable UI primitives (`frontend/src/components/ui/`).
+- PWA standalone launch routing and persistent 30-day sliding auth sessions (`/api/v1/auth/refresh`).
+- Full-view desktop Admin Operations Console (`DesktopAdminView.jsx`).
+- Edit Member Name modal (`PATCH /api/v1/members/{member_id}`).
+- Fixed IPO filter pills (`All IPOs`, `Applied`, `Allotted`, `Upcoming`).

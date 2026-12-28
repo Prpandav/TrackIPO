@@ -1,5 +1,5 @@
 # Deployment Guide
-## AutoIPO — Local + Cloud (Free Tier)
+## TrackIPO — Local + Cloud (Free Tier)
 
 ---
 
@@ -9,25 +9,33 @@
 - Python 3.12+
 - Node.js 18+
 - Git
+- PostgreSQL database (e.g., Neon free tier)
 
 ### Backend (FastAPI)
-```bash
-cd D:\Python\AutoIPO\backend
+```powershell
+cd backend
 python -m venv venv
-venv\Scripts\activate
+.\venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env        # Edit with your credentials
-alembic upgrade head
+copy .env.example .env          # Edit with your credentials
+python generate_keys.py         # Generate FERNET_KEY and JWT_SECRET_KEY
 python main.py
 # Backend running at http://localhost:8000
-# API docs at http://localhost:8000/docs
+# API docs (dev only) at http://localhost:8000/docs
 ```
 
-### Frontend (React)
-```bash
-cd D:\Python\AutoIPO\frontend
+Create or promote an admin user (using `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `backend/.env`):
+```powershell
+python create_admin.py
+```
+
+> **Note:** `Base.metadata.create_all()` only runs when `ENVIRONMENT=development`. For existing production databases (Neon), apply SQL files under `backend/migrations/` explicitly before deploying schema changes.
+
+### Frontend (React + Vite)
+```powershell
+cd frontend
 npm install
-copy .env.example .env.local  # Set VITE_API_URL=http://localhost:8000/api/v1
+copy .env.example .env.local    # Set VITE_API_URL and VITE_GOOGLE_CLIENT_ID
 npm run dev
 # Frontend running at http://localhost:5173
 ```
@@ -36,139 +44,114 @@ npm run dev
 
 ## Phase 2: Deploy to Free Cloud
 
-### Step 1 — Push code to GitHub
-```bash
-cd D:\Python\AutoIPO
-git init
-git add .
-git commit -m "Initial commit"
-git remote add origin https://github.com/yourusername/autoipo.git
-git push -u origin main
-```
+### Step 1 — Apply Database Migrations in Neon
+Run any pending SQL files under `backend/migrations/` in the **Neon SQL Editor** before deploying backend changes that reference new columns:
+1. Run `backend/migrations/001_pan_hash_and_token_version.sql`
+2. After deploying the backend, run:
+   ```powershell
+   cd backend
+   python backfill_pan_hash.py --dry-run
+   python backfill_pan_hash.py
+   ```
 
 ### Step 2 — Deploy Backend to Render.com
-
 1. Go to [render.com](https://render.com) → New → Web Service
-2. Connect GitHub → Select `autoipo` repo
+2. Connect GitHub → Select your repo
 3. Settings:
    - **Root directory:** `backend`
    - **Build command:** `pip install -r requirements.txt`
    - **Start command:** `python main.py`
    - **Instance type:** Free
-4. Environment variables (add all from `.env.example`):
-   - `DATABASE_URL` — your Neon.tech connection string
-   - `FERNET_KEY` — generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-   - `JWT_SECRET_KEY` — generate with `python -c "import secrets; print(secrets.token_hex(32))"`
-   - `BREVO_SMTP_HOST`, `BREVO_SMTP_PORT`, `BREVO_SMTP_USER`, `BREVO_SMTP_PASSWORD`
-   - `FRONTEND_URL` — your Vercel URL (add after step 3)
-5. Click **Deploy**
+4. Environment variables (see reference below):
+   - `DATABASE_URL` — Neon PostgreSQL connection string
+   - `FERNET_KEY` — PAN encryption key (also derives the `pan_hash` HMAC subkey)
+   - `JWT_SECRET_KEY` — JWT signing secret
+   - `JWT_EXPIRE_HOURS=720` — 30-day persistent mobile/PWA sessions
+   - `ENVIRONMENT=production` — disables Swagger docs, tightens CORS, enables HSTS
+   - `TRUST_PROXY_HEADERS=true` — use real client IP behind Render's proxy for rate limits
+   - `FRONTEND_URL` — exact Vercel origin (no trailing slash)
+   - `GOOGLE_CLIENT_ID` — Google OAuth web client ID
+   - `BREVO_API_KEY` — Brevo **v3 API key** (required on Render Free Tier because outbound SMTP ports 25/465/587 are blocked)
+   - `FROM_EMAIL` — verified sender email in Brevo
+   - `FROM_NAME=TrackIPO`
+5. In **Brevo → Settings → Security → Authorized IPs**, disable IP blocking if dynamic Render outbound IPs trigger unauthorized-IP alerts.
 
 ### Step 3 — Deploy Frontend to Vercel
-
 1. Go to [vercel.com](https://vercel.com) → New Project
-2. Import from GitHub → Select `autoipo` repo
+2. Import from GitHub → Select your repo
 3. Settings:
    - **Root directory:** `frontend`
    - **Build command:** `npm run build`
    - **Output directory:** `dist`
 4. Environment variables:
-   - `VITE_API_URL` — your Render backend URL + `/api/v1`
+   - `VITE_API_URL` — Render backend URL + `/api/v1`
+   - `VITE_GOOGLE_CLIENT_ID` — same Google OAuth client ID as backend
 5. Click **Deploy**
 
-### Step 4 — Set Up UptimeRobot (Keep Render Awake)
-
-1. Go to [uptimerobot.com](https://uptimerobot.com) → Add Monitor
-2. Monitor type: HTTP(s)
-3. URL: `https://your-app.onrender.com/health`
-4. Interval: Every 5 minutes
-5. Click **Save**
-
-This pings your backend every 5 minutes so Render's free tier never spins down.
-
-### Step 5 — Update CORS in backend
-
-Add your Vercel frontend URL to `FRONTEND_URL` in Render environment variables so the frontend can call the API.
+### Step 4 — Set Up Uptime Monitoring (Keep Render Awake)
+Add an HTTP monitor hitting `https://your-app.onrender.com/health` every 5 minutes (e.g., UptimeRobot).
 
 ---
 
 ## Environment Variables Reference
 
-### Backend `.env`
+### Backend (`backend/.env`)
 ```env
 # Database
-DATABASE_URL=postgresql+asyncpg://user:pass@host/dbname
+DATABASE_URL=postgresql+asyncpg://user:password@host/dbname
 
 # Security
 FERNET_KEY=your-fernet-key-here
-JWT_SECRET_KEY=your-jwt-secret-here
+JWT_SECRET_KEY=your-jwt-secret-key-here
 JWT_ALGORITHM=HS256
-JWT_EXPIRE_HOURS=24
+JWT_EXPIRE_HOURS=720
 
 # App
-ENVIRONMENT=development   # or production
+ENVIRONMENT=development
 FRONTEND_URL=http://localhost:5173
+TRUST_PROXY_HEADERS=false
 
 # Email (Brevo)
+# Preferred on Render/cloud free tier (HTTPS port 443; SMTP ports are blocked)
+BREVO_API_KEY=
+# SMTP fallback (local dev or hosts with outbound SMTP enabled)
 BREVO_SMTP_HOST=smtp-relay.brevo.com
 BREVO_SMTP_PORT=587
-BREVO_SMTP_USER=your@email.com
+BREVO_SMTP_USER=your-brevo-login-email@example.com
 BREVO_SMTP_PASSWORD=your-brevo-smtp-key
 FROM_EMAIL=noreply@yourdomain.com
-FROM_NAME=AutoIPO
+FROM_NAME=TrackIPO
 
-# Admin
+# Admin (used by create_admin.py)
 ADMIN_EMAIL=admin@youremail.com
-ADMIN_PASSWORD=strong-admin-password
+ADMIN_PASSWORD=change-this-strong-password
 
-# Optional (V2)
-TELEGRAM_BOT_TOKEN=
-TWOCAPTCHA_API_KEY=
+# Google OAuth
+GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 ```
 
-### Frontend `.env.local`
+### Frontend (`frontend/.env.local`)
 ```env
 VITE_API_URL=http://localhost:8000/api/v1
+VITE_GOOGLE_CLIENT_ID=your-google-client-id.apps.googleusercontent.com
 ```
 
 ---
 
 ## Generating Required Keys
 
-```bash
-# Fernet key for PAN encryption
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-
-# JWT secret key
-python -c "import secrets; print(secrets.token_hex(32))"
+```powershell
+cd backend
+python generate_keys.py
 ```
 
-**Save these somewhere safe. If you lose the FERNET_KEY, all stored PANs become unreadable.**
+**Back up `FERNET_KEY` safely. Losing or changing it makes existing encrypted PANs unreadable and changes `pan_hash` blind indexes.**
 
 ---
 
 ## Health Check Endpoint
 
-The backend exposes `GET /health` that returns:
+`GET /health` returns:
 ```json
-{ "status": "ok", "environment": "production" }
-```
-
-UptimeRobot hits this every 5 minutes to keep Render awake.
-
----
-
-## Phase 3: When Free Tier Is Not Enough
-
-When you need more reliability or users grow, migrate backend to a VPS:
-
-**Recommended:** Hetzner CX22 (~\$4/month, 2 vCPU, 4GB RAM)
-
-```bash
-# On VPS (Ubuntu 22.04)
-apt update && apt install python3.12 python3-pip git nginx -y
-git clone https://github.com/yourusername/autoipo.git
-cd autoipo/backend
-pip install -r requirements.txt
-# Use systemd service for auto-restart
-# Use nginx as reverse proxy with SSL (certbot free)
+{ "status": "ok" }
 ```
