@@ -13,6 +13,7 @@ import {
 import apiClient from '../api/client';
 import { useToast } from '../context/ToastContext';
 import {
+  BrandMark,
   PageHeader,
   Tabs,
   Card,
@@ -135,6 +136,7 @@ export const Ipos = () => {
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 sm:py-8 space-y-4">
       <PageHeader
+        leading={<BrandMark className="w-8 h-8 rounded-[10px] md:hidden" />}
         title="IPOs"
         subtitle={`${ipos.length} live issues • ${appliedCount} applied`}
         actions={

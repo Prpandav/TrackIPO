@@ -18,6 +18,7 @@ import { useToast } from '../context/ToastContext';
 import { useTheme } from '../context/ThemeContext';
 import { isStandaloneApp } from '../utils/pwa';
 import {
+  BrandLogo,
   PageHeader,
   Card,
   Avatar,
@@ -330,9 +331,12 @@ export const Settings = () => {
         </Card>
       </section>
 
-      <p className="text-center text-[11px] font-mono text-slate-400 dark:text-slate-600 pt-1">
-        TrackIPO v2.0 • Multi-PAN Allotment Tracker
-      </p>
+      <div className="flex flex-col items-center gap-1.5 pt-2">
+        <BrandLogo size="sm" />
+        <p className="text-[11px] font-mono text-slate-400 dark:text-slate-600">
+          Multi-PAN Allotment Tracker
+        </p>
+      </div>
 
       <ConfirmDialog
         open={showDeleteConfirm}

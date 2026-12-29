@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="frontend/public/brand-lockup.png" alt="TrackIPO Logo" width="140" />
+</p>
+
 # TrackIPO — Family IPO Allotment Tracker
 
 Check IPO allotment status across multiple family PANs in one tap — built mobile-first as an installable PWA, with a full-view desktop Admin Operations Console.

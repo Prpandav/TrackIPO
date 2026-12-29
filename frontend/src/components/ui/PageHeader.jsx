@@ -7,6 +7,7 @@ import { cn } from '../../utils/format';
 export function PageHeader({
   title,
   subtitle,
+  leading,
   backTo,
   onBack,
   badge,
@@ -46,6 +47,7 @@ export function PageHeader({
             <ArrowLeft className="w-5 h-5" />
           </button>
         )}
+        {leading && <span className="shrink-0">{leading}</span>}
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="text-[19px] sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate leading-tight">

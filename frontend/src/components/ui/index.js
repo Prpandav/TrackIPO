@@ -1,4 +1,4 @@
-export { BrandLogo } from './BrandLogo';
+export { BrandLogo, BrandMark } from './BrandLogo';
 export { Button, buttonClasses } from './Button';
 export { Card } from './Card';
 export { Badge } from './Badge';

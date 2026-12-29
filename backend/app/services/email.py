@@ -141,20 +141,30 @@ def build_allotment_email_html(ipo_name: str, results: List[Dict[str, Any]]) -> 
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
-    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f3f4f6; margin: 0; padding: 20px;">
-        <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
-            <div style="background: #2563eb; padding: 20px 24px; color: #ffffff;">
-                <h1 style="margin: 0; font-size: 20px;">TrackIPO Allotment Update</h1>
-                <p style="margin: 5px 0 0 0; opacity: 0.9; font-size: 14px;">Results for <strong>{safe_ipo_name}</strong></p>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f4f6fa; margin: 0; padding: 20px;">
+        <div style="max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); border: 1px solid #e2e8f0;">
+            <div style="background: #090e17; padding: 22px 24px; color: #ffffff; border-bottom: 3px solid #10b981;">
+                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="width: 100%;">
+                    <tr>
+                        <td style="vertical-align: middle;">
+                            <span style="display: inline-block; background: #ffffff; color: #0f172a; font-weight: 900; font-size: 16px; width: 30px; height: 30px; line-height: 30px; text-align: center; border-radius: 8px; border-top: 4px solid #2563eb; margin-right: 10px; vertical-align: middle;">T</span>
+                            <span style="font-size: 20px; font-weight: 800; letter-spacing: -0.02em; vertical-align: middle; color: #ffffff;">Track<span style="color: #34d399;">IPO</span></span>
+                        </td>
+                        <td style="text-align: right; vertical-align: middle;">
+                            <span style="display: inline-block; background: #064e3b; color: #6ee7b7; border: 1px solid #10b981; font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px;">Allotment Ready</span>
+                        </td>
+                    </tr>
+                </table>
+                <p style="margin: 12px 0 0 0; color: #cbd5e1; font-size: 14px;">Results for <strong style="color: #ffffff;">{safe_ipo_name}</strong></p>
             </div>
             <div style="padding: 24px;">
                 <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 14px;">
                     <thead>
-                        <tr style="background: #f9fafb; border-bottom: 2px solid #e5e7eb;">
-                            <th style="padding: 10px 12px;">Member</th>
-                            <th style="padding: 10px 12px;">PAN</th>
-                            <th style="padding: 10px 12px;">Status</th>
-                            <th style="padding: 10px 12px;">Lots</th>
+                        <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0;">
+                            <th style="padding: 10px 12px; color: #334155;">Member</th>
+                            <th style="padding: 10px 12px; color: #334155;">PAN</th>
+                            <th style="padding: 10px 12px; color: #334155;">Status</th>
+                            <th style="padding: 10px 12px; color: #334155;">Lots</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -165,7 +175,7 @@ def build_allotment_email_html(ipo_name: str, results: List[Dict[str, Any]]) -> 
                     {cta_html}
                 </div>
             </div>
-            <div style="background: #f9fafb; padding: 16px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
+            <div style="background: #f8fafc; padding: 16px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0;">
                 Sent automatically by TrackIPO. You can update your email preferences in settings.
             </div>
         </div>
@@ -195,10 +205,12 @@ def build_password_reset_email_html(reset_url: str) -> str:
     <!DOCTYPE html>
     <html>
     <head><meta charset="utf-8"></head>
-    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f3f4f6; margin: 0; padding: 20px;">
-        <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 10px; overflow: hidden; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
-            <div style="background: #2563eb; padding: 20px 24px; color: #ffffff;">
-                <h1 style="margin: 0; font-size: 20px;">Reset Your TrackIPO Password</h1>
+    <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background: #f4f6fa; margin: 0; padding: 20px;">
+        <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08); border: 1px solid #e2e8f0;">
+            <div style="background: #090e17; padding: 22px 24px; color: #ffffff; border-bottom: 3px solid #10b981;">
+                <span style="display: inline-block; background: #ffffff; color: #0f172a; font-weight: 900; font-size: 16px; width: 30px; height: 30px; line-height: 30px; text-align: center; border-radius: 8px; border-top: 4px solid #2563eb; margin-right: 10px; vertical-align: middle;">T</span>
+                <span style="font-size: 20px; font-weight: 800; letter-spacing: -0.02em; vertical-align: middle; color: #ffffff;">Track<span style="color: #34d399;">IPO</span></span>
+                <h1 style="margin: 14px 0 0 0; font-size: 18px; color: #f8fafc;">Reset Your Password</h1>
             </div>
             <div style="padding: 24px; color: #1f2937; font-size: 14px; line-height: 1.6;">
                 <p style="margin: 0 0 16px 0;">We received a request to reset the password for your TrackIPO account.</p>
@@ -210,7 +222,7 @@ def build_password_reset_email_html(reset_url: str) -> str:
                 </div>
                 <p style="margin: 24px 0 0 0; font-size: 12px; color: #6b7280;">If you didn't request this, you can safely ignore this email — your password won't change.</p>
             </div>
-            <div style="background: #f9fafb; padding: 14px; text-align: center; font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb;">
+            <div style="background: #f8fafc; padding: 14px; text-align: center; font-size: 12px; color: #64748b; border-top: 1px solid #e2e8f0;">
                 TrackIPO • Family IPO Allotment Tracker
             </div>
         </div>
